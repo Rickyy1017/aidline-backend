@@ -96,6 +96,7 @@ const verifierSummary = {
     website: nullableString,
     country: nullableString,
     description: nullableString,
+    profileUri: nullableString,
     bondAmount: amount,
     everSlashed: { type: 'boolean' },
     deregisteredAt: nullableDateTime,
@@ -155,7 +156,9 @@ export async function verifierRoutes(app: FastifyInstance) {
         .extend(pagination.shape)
         .parse(req.query);
       const { rows } = await app.db.query(
-        `SELECT address, org_name AS "orgName", website, country, description, bond_amount AS "bondAmount", ever_slashed AS "everSlashed", deregistered_at AS "deregisteredAt",
+        `SELECT address, org_name AS "orgName", website, country, description,
+                profile_uri AS "profileUri", bond_amount AS "bondAmount",
+                ever_slashed AS "everSlashed", deregistered_at AS "deregisteredAt",
                 count(*) OVER()::int AS total
          FROM verifiers
          WHERE active AND ($1::text IS NULL OR lower(country) = lower($1))
@@ -181,6 +184,7 @@ export async function verifierRoutes(app: FastifyInstance) {
       website: nullableString,
       country: { type: 'string' },
       description: { type: 'string' },
+      profileUri: nullableString,
       appliedAt: dateTime,
     },
   } as const;
@@ -219,7 +223,7 @@ export async function verifierRoutes(app: FastifyInstance) {
     const [{ rows }, { rows: totals }] = await Promise.all([
       app.db.query(
         `SELECT address, org_name AS "orgName", website, country, description,
-                applied_at AS "appliedAt"
+                profile_uri AS "profileUri", applied_at AS "appliedAt"
          FROM verifiers WHERE ${where}
          ORDER BY applied_at ASC, address
          LIMIT $1 OFFSET $2`,
@@ -246,6 +250,7 @@ export async function verifierRoutes(app: FastifyInstance) {
           website: nullableString,
           country: nullableString,
           description: nullableString,
+          profileUri: nullableString,
           appliedAt: nullableDateTime,
           bondAmount: amount,
           everSlashed: { type: 'boolean' },
@@ -272,7 +277,9 @@ export async function verifierRoutes(app: FastifyInstance) {
     const [{ rows }, stats] = await Promise.all([
       app.db.query(
         `SELECT address, active, org_name AS "orgName", website, country, description,
-                applied_at AS "appliedAt", bond_amount AS "bondAmount", ever_slashed AS "everSlashed", deregistered_at AS "deregisteredAt"
+                profile_uri AS "profileUri", applied_at AS "appliedAt",
+                bond_amount AS "bondAmount", ever_slashed AS "everSlashed",
+                deregistered_at AS "deregisteredAt"
          FROM verifiers WHERE address = $1`,
         [address],
       ),

@@ -23,8 +23,9 @@ Read by `src/routes/campaigns.ts`, `src/routes/donors.ts`, `src/routes/verifiers
 - `id` BIGINT, primary key. The on-chain campaign id.
 - `creator`, `beneficiary`, `verifier` TEXT, NOT NULL. Stellar account addresses copied from the contract. A verifier reassignment updates `verifier`.
 - `kind` TEXT, NOT NULL. Either `emergency` or `climate`.
-- `metadata_uri` TEXT, NOT NULL. The URI stored on chain.
-- `metadata_id` UUID, nullable, references `campaign_metadata(id)`. Set only when `metadata_uri` points at a metadata record this server created. The first link is kept.
+- `metadata_uri` TEXT, NOT NULL. The latest URI stored on chain.
+- `metadata_id` UUID, nullable, references `campaign_metadata(id)`. Set when `metadata_uri` points at a metadata record this server created; relinked when `meta_upd` or a chain refresh changes `metadata_uri`.
+- `metadata_updated_at` TIMESTAMPTZ, nullable. Set to the ledger close time of the latest `meta_upd` event.
 - `goal` NUMERIC(39, 0), NOT NULL. The funding goal.
 - `min_donation` NUMERIC(39, 0), nullable. The minimum gift accepted by the contract, in stroops. Null when older indexed campaigns did not publish it.
 - `deadline` TIMESTAMPTZ, NOT NULL. Set from the contract's deadline.
@@ -59,6 +60,36 @@ Read by `src/routes/metadata.ts` (`GET /metadata/:id`), `src/routes/campaigns.ts
 - `organizer` TEXT, nullable. Added by migration 002. The name of the organisation raising the money.
 - `search_vector` TSVECTOR, generated and stored. Built from `title` (weight A), `summary` (B), `location` (C) and `organizer` (D), and indexed with GIN. Read by the `search` filter of `GET /campaigns`.
 - `alert_id` TEXT, nullable, references `gdacs_alerts(id)`. Identifies the GDACS alert this campaign's metadata is associated with.
+
+### `campaign_metadata_history`
+
+Written by `src/indexer/store.ts` for each `meta_upd` event.
+
+Read by `src/routes/campaigns.ts` (`GET /campaigns/:id` as `metadataHistory`) and `src/indexer/metadata-orphans.ts` (so historical local metadata rows are not deleted as orphans).
+
+- `event_id` TEXT, primary key.
+- `campaign_id` BIGINT, NOT NULL, references `campaigns(id)`.
+- `old_uri` TEXT, NOT NULL. The metadata URI before the update.
+- `new_uri` TEXT, NOT NULL. The metadata URI after the update.
+- `old_metadata_id` UUID, nullable, references `campaign_metadata(id)` (`ON DELETE SET NULL`).
+- `new_metadata_id` UUID, nullable, references `campaign_metadata(id)` (`ON DELETE SET NULL`).
+- `ledger` INTEGER, NOT NULL.
+- `tx_hash` TEXT, NOT NULL.
+- `created_at` TIMESTAMPTZ, NOT NULL. The ledger close time.
+
+### `deadline_extensions`
+
+Written by `src/indexer/store.ts` for each `dl_ext` / `cmp_ext` event.
+
+Read by `src/routes/campaigns.ts` (`GET /campaigns/:id` as `deadlineExtensions`).
+
+- `event_id` TEXT, primary key.
+- `campaign_id` BIGINT, NOT NULL, references `campaigns(id)`.
+- `old_deadline` TIMESTAMPTZ, NOT NULL.
+- `new_deadline` TIMESTAMPTZ, NOT NULL.
+- `ledger` INTEGER, NOT NULL.
+- `tx_hash` TEXT, NOT NULL.
+- `created_at` TIMESTAMPTZ, NOT NULL. The ledger close time.
 
 ### `milestone_releases`
 
@@ -152,6 +183,7 @@ Read by `src/routes/verifiers.ts`, `src/routes/releases.ts` (joined to releases)
 - `bond_amount` NUMERIC(39, 0), NOT NULL, default 0. Goes up with `verifier_bond_posted` and down with `bond_withdrawn` and `bond_slashed`. It never goes below zero.
 - `ever_slashed` BOOLEAN, NOT NULL, default `false`. Set to true by `bond_slashed`.
 - `deregistered_at` TIMESTAMPTZ, nullable. Set by `verifier_deregistered`.
+- `profile_uri` TEXT, nullable. On-chain profile URI set by `vf_prof` (`verifier_profile_updated`).
 
 ### `verifier_bond_events`
 
@@ -288,6 +320,8 @@ Read by `src/routes/meta.ts` for `/health`, `/ready` and `/config`.
 - `paused` BOOLEAN, NOT NULL, default `false`. The latest indexed pause state.
 - `wasm_hash` TEXT, nullable. Hex-encoded hash from the latest `upgraded` event.
 - `schema_version` INTEGER, nullable. The destination version from the latest `migrated` event.
+- `platform_fee_bps` INTEGER, nullable. The current platform fee in basis points from the latest `fee_upd` event.
+- `treasury` TEXT, nullable. The current treasury address from the latest `tres_upd` event.
 - `updated_at` TIMESTAMPTZ, NOT NULL, default `now()`.
 
 ### `contract_tokens`

@@ -2,11 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 
 import { verifySignedRequest } from '../lib/auth.js';
 import { writeRateLimits } from '../lib/http.js';
-import { dateTime, documentRoute, errorResponse } from '../lib/openapi.js';
+import { documentRoute, errorResponse } from '../lib/openapi.js';
 import { detectMimeType, HEADER_BYTES } from '../lib/magic.js';
 
 /** Cover photos are stored under `covers/<id>/0<ext>` and served from `/uploads/*`. */
@@ -17,7 +16,6 @@ const EXTENSIONS: Record<string, string> = {
 };
 /** Stated maximum size for a cover photo. */
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 interface StoredFile {
   name: string;
@@ -110,7 +108,6 @@ export async function coverRoutes(app: FastifyInstance) {
       try {
         for await (const part of req.parts()) {
           if (part.type === 'field') {
-            part.file.resume();
             return reply.code(400).send({
               error: 'invalid_field',
               message: 'Only an image file is accepted',

@@ -37,7 +37,7 @@ export async function setupApp(env: Record<string, string> = {}, services: AppSe
 }
 
 export async function resetDb(db: Db) {
-  await db.query(`TRUNCATE pending_campaign_events, campaign_refresh_queue, contract_tokens, contract_state, donations, refunds, milestone_releases, proofs, campaigns,
+  await db.query(`TRUNCATE pending_campaign_events, campaign_refresh_queue, contract_tokens, contract_state, donations, refunds, milestone_releases, proofs, campaign_metadata_history, deadline_extensions, campaigns,
     campaign_metadata, verifiers, indexer_state, indexed_events, admin_changes, daily_stats_snapshots,
     webhook_deliveries, webhook_subscriptions, gdacs_alerts, used_nonces,
     milestone_challenge_state, milestone_approvals, milestone_rejections, milestone_claims, milestone_payments CASCADE`);
@@ -191,6 +191,27 @@ export const events = {
     rawEvent([sym('vf_reass'), u64(id)], xdr.ScVal.scvVec([addr(oldVerifier), addr(newVerifier)])),
   verifier: (verifier: string, active: boolean) =>
     rawEvent([sym('verifier'), addr(verifier)], xdr.ScVal.scvBool(active)),
+  verifierProfileUpdated: (verifier: string, profileUri: string) =>
+    rawEvent([sym('vf_prof'), addr(verifier)], nativeToScVal(profileUri, { type: 'string' })),
+  metadataUpdated: (id: bigint, oldUri: string, newUri: string) =>
+    rawEvent(
+      [sym('meta_upd'), u64(id)],
+      xdr.ScVal.scvVec([
+        nativeToScVal(oldUri, { type: 'string' }),
+        nativeToScVal(newUri, { type: 'string' }),
+      ]),
+    ),
+  deadlineExtended: (
+    id: bigint,
+    oldDeadline: bigint,
+    newDeadline: bigint,
+    topic: 'dl_ext' | 'cmp_ext' = 'dl_ext',
+  ) => rawEvent([sym(topic), u64(id)], xdr.ScVal.scvVec([u64(oldDeadline), u64(newDeadline)])),
+  platformFeeUpdated: (feeBps: number) =>
+    rawEvent([sym('fee_upd')], nativeToScVal(feeBps, { type: 'u32' })),
+  treasuryUpdated: (treasury: string) =>
+    rawEvent([sym('tres_upd'), addr(treasury)], xdr.ScVal.scvVoid()),
+  treasuryUpdatedLegacy: (treasury: string) => rawEvent([sym('tres_upd')], addr(treasury)),
   tokenAllowlistUpdated: (token: string, allowed: boolean) =>
     rawEvent([sym('tok_allow'), addr(token)], xdr.ScVal.scvBool(allowed)),
   paused: () => rawEvent([sym('paused'), addr(account())], xdr.ScVal.scvVec([])),
@@ -203,12 +224,24 @@ export const events = {
       xdr.ScVal.scvVec([nativeToScVal(from, { type: 'u32' }), nativeToScVal(to, { type: 'u32' })]),
     ),
   proposed: (id: bigint, index: number, readyAt: bigint) =>
-    rawEvent([sym('proposed'), u64(id), nativeToScVal(index, { type: 'u32' })], nativeToScVal(readyAt, { type: 'u64' })),
+    rawEvent(
+      [sym('proposed'), u64(id), nativeToScVal(index, { type: 'u32' })],
+      nativeToScVal(readyAt, { type: 'u64' }),
+    ),
   blocked: (id: bigint, index: number, by: string) =>
     rawEvent([sym('blocked'), u64(id), nativeToScVal(index, { type: 'u32' })], addr(by)),
   finalized: (id: bigint, index: number) =>
-    rawEvent([sym('finalized'), u64(id), nativeToScVal(index, { type: 'u32' })], xdr.ScVal.scvVoid()),
-  approved: (id: bigint, index: number, verifier: string, approvalsCount: number, threshold: number) =>
+    rawEvent(
+      [sym('finalized'), u64(id), nativeToScVal(index, { type: 'u32' })],
+      xdr.ScVal.scvVoid(),
+    ),
+  approved: (
+    id: bigint,
+    index: number,
+    verifier: string,
+    approvalsCount: number,
+    threshold: number,
+  ) =>
     rawEvent(
       [sym('approved'), u64(id), nativeToScVal(index, { type: 'u32' })],
       xdr.ScVal.scvVec([

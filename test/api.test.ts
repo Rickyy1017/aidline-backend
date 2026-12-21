@@ -327,6 +327,122 @@ describe('API', () => {
     expect(items).toEqual([expect.objectContaining({ address, orgName: 'Red Relief Network' })]);
   });
 
+  it('returns the on-chain profileUri from verifier routes', async () => {
+    const address = account();
+    await app.inject({
+      method: 'POST',
+      url: '/verifiers/applications',
+      payload: verifierApplication(address),
+    });
+    await index(chainCampaign(), [
+      events.verifier(address, true),
+      events.verifierProfileUpdated(address, 'https://verifiers.example.org/red-relief.json'),
+    ]);
+
+    const list = (await app.inject({ url: '/verifiers' })).json();
+    expect(list.items).toEqual([
+      expect.objectContaining({
+        address,
+        orgName: 'Red Relief Network',
+        profileUri: 'https://verifiers.example.org/red-relief.json',
+      }),
+    ]);
+
+    const detail = (await app.inject({ url: `/verifiers/${address}` })).json();
+    expect(detail).toMatchObject({
+      address,
+      active: true,
+      orgName: 'Red Relief Network',
+      profileUri: 'https://verifiers.example.org/red-relief.json',
+    });
+  });
+
+  it('returns updated campaign metadata, change timestamp, and URI history', async () => {
+    const firstMeta = (
+      await app.inject({
+        method: 'POST',
+        url: '/metadata',
+        payload: metadata,
+        headers: metadataHeaders(),
+      })
+    ).json();
+    const updatedMeta = (
+      await app.inject({
+        method: 'POST',
+        url: '/metadata',
+        payload: {
+          ...metadata,
+          title: 'Clean water and solar pumps in Les Cayes',
+          description: 'Expanded scope to include solar-powered community water pumps.',
+        },
+        headers: metadataHeaders(),
+      })
+    ).json();
+
+    const campaign = chainCampaign({ id: 0n, metadataUri: firstMeta.uri });
+    await index(campaign, [events.created(0n, campaign.creator)]);
+
+    const before = (await app.inject({ url: '/campaigns/0' })).json();
+    expect(before.metadata.title).toBe(metadata.title);
+    expect(before.metadataUpdatedAt).toBeNull();
+    expect(before.metadataHistory).toEqual([]);
+
+    await index({ ...campaign, metadataUri: updatedMeta.uri }, [
+      events.metadataUpdated(0n, firstMeta.uri, updatedMeta.uri),
+    ]);
+
+    const list = (await app.inject({ url: '/campaigns' })).json();
+    expect(list.items[0]).toMatchObject({
+      id: '0',
+      metadataUri: updatedMeta.uri,
+      metadata: { title: 'Clean water and solar pumps in Les Cayes' },
+    });
+    expect(list.items[0].metadataUpdatedAt).toEqual(expect.any(String));
+
+    const detail = (await app.inject({ url: '/campaigns/0' })).json();
+    expect(detail).toMatchObject({
+      id: '0',
+      metadataUri: updatedMeta.uri,
+      metadata: {
+        title: 'Clean water and solar pumps in Les Cayes',
+        description: 'Expanded scope to include solar-powered community water pumps.',
+      },
+    });
+    expect(detail.metadataUpdatedAt).toEqual(expect.any(String));
+    expect(detail.metadataHistory).toEqual([
+      expect.objectContaining({
+        oldUri: firstMeta.uri,
+        newUri: updatedMeta.uri,
+        ledger: 100,
+        updatedAt: expect.any(String),
+      }),
+    ]);
+  });
+
+  it('lists deadline extensions on the campaign detail route', async () => {
+    const oldDeadline = BigInt(Math.floor(Date.now() / 1000) + 7 * 86400);
+    const newDeadline = oldDeadline + BigInt(14 * 86400);
+    const campaign = chainCampaign({ id: 0n, deadline: oldDeadline });
+    await index(campaign, [events.created(0n, campaign.creator)]);
+
+    expect((await app.inject({ url: '/campaigns/0' })).json().deadlineExtensions).toEqual([]);
+
+    await index({ ...campaign, deadline: newDeadline }, [
+      events.deadlineExtended(0n, oldDeadline, newDeadline),
+    ]);
+
+    const detail = (await app.inject({ url: '/campaigns/0' })).json();
+    expect(detail.deadline).toBe(new Date(Number(newDeadline) * 1000).toISOString());
+    expect(detail.deadlineExtensions).toEqual([
+      expect.objectContaining({
+        oldDeadline: new Date(Number(oldDeadline) * 1000).toISOString(),
+        newDeadline: new Date(Number(newDeadline) * 1000).toISOString(),
+        ledger: 100,
+        extendedAt: expect.any(String),
+      }),
+    ]);
+  });
+
   it('filters active verifiers by country, ignoring case', async () => {
     const nigerian = account();
     const kenyan = account();

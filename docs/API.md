@@ -77,7 +77,7 @@ The contract admins the indexer has seen, as `admins` (current addresses), and `
 
 ### `GET /config`
 
-Network details and indexed contract status: `network`, `networkPassphrase`, `rpcUrl`, `contractId`, `tokenId`, `paused`, `wasmHash` and `schemaVersion`. `wasmHash` and `schemaVersion` are `null` until their corresponding events have been indexed.
+Network details and indexed contract status: `network`, `networkPassphrase`, `rpcUrl`, `contractId`, `tokenId`, `paused`, `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury`. `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury` are `null` until their corresponding events have been indexed.
 
 ### `GET /tokens`
 
@@ -158,6 +158,7 @@ Returns `{ items, total }`. Each item:
   "milestonesReleased": 1,
   "deadline": "2026-10-10T01:52:32.000Z",
   "metadataUri": "http://.../metadata/<id>",
+  "metadataUpdatedAt": null,
   "createdAt": "...",
   "donorCount": 1,
   "refundCount": 0,
@@ -181,7 +182,7 @@ Returns `{ items, total }`. Each item:
 
 ### `GET /campaigns/:id`
 
-The same fields, plus `metadata.description` and a milestone timeline:
+The same fields, plus `metadata.description`, `metadataHistory`, `deadlineExtensions`, `emergencyAdvances` and a milestone timeline:
 
 ```json
 "milestones": [
@@ -195,6 +196,8 @@ The same fields, plus `metadata.description` and a milestone timeline:
   { "index": 1, "amount": "1500000000", "dueDate": "2026-10-15T00:00:00.000Z", "released": false, "fee": null, "netAmount": null, "releasedAt": null, "txHash": null, "proofUri": null, "proof": null }
 ]
 ```
+
+`metadataUpdatedAt` is the ledger close time of the latest `meta_upd` event (or `null` if the metadata has never been replaced). `metadataHistory` lists every recorded metadata change, newest first, with `oldUri`, `newUri`, `txHash`, `ledger` and `updatedAt`. `deadlineExtensions` lists every recorded deadline extension (`dl_ext` / `cmp_ext`), newest first, with `oldDeadline`, `newDeadline`, `txHash`, `ledger` and `extendedAt`.
 
 ### `GET /campaigns/:id/donations`
 
@@ -454,11 +457,11 @@ With `REQUIRE_SIGNED_WRITES` on, the request must carry a valid wallet signature
 Returns `201 { "id", "url", "file" }`. `file` has `name`, `type`, `size` (bytes), `url` and
 `sha256`.
 
-| Status | body `error`          | Condition                                               |
-| ------ | --------------------- | ------------------------------------------------------- |
-| 401    | `unauthorized`        | Missing, expired, invalid or replayed signature         |
-| 400    | `invalid_file`        | Not a JPEG, PNG or WebP, or contents do not match type  |
-| 413    | `file_too_large`      | Image is larger than 5 MB                               |
+| Status | body `error`     | Condition                                              |
+| ------ | ---------------- | ------------------------------------------------------ |
+| 401    | `unauthorized`   | Missing, expired, invalid or replayed signature        |
+| 400    | `invalid_file`   | Not a JPEG, PNG or WebP, or contents do not match type |
+| 413    | `file_too_large` | Image is larger than 5 MB                              |
 
 Rejected uploads leave no file behind.
 
@@ -466,11 +469,11 @@ Rejected uploads leave no file behind.
 
 ### `GET /verifiers`
 
-Verifiers that are active on chain, with their profile when one exists.
+Verifiers that are active on chain, with their off-chain application profile when one exists and their on-chain `profileUri` (from `vf_prof`, or `null` if unset).
 
 ### `GET /verifiers/:address`
 
-Profile and on chain status for one address.
+Profile (including `profileUri` from on-chain `vf_prof` events) and on chain status for one address.
 
 When the API has a contract configured (`AIDLINE_CONTRACT_ID`), the response also has `contractStats`, read from the contract's `verifier_stats`:
 
@@ -570,10 +573,10 @@ request is `400`. An unknown hash returns `404`.
 `refunded` is the total amount refunded from the campaign so far. Amounts are stroop
 strings; `title` is `null` when the campaign has no metadata.
 
-| Status | body `error`       | Condition                          |
-| ------ | ------------------ | ---------------------------------- |
+| Status | body `error`       | Condition                            |
+| ------ | ------------------ | ------------------------------------ |
 | 400    | `validation_error` | `txHash` is not a 64-char hex string |
-| 404    | `not_found`        | No donation with that hash         |
+| 404    | `not_found`        | No donation with that hash           |
 
 ## Sponsors
 
