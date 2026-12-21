@@ -262,6 +262,69 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
       );
       return;
 
+    case 'role_granted':
+    case 'role_revoked':
+      await client.query(
+        `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        [
+          ev.eventId,
+          ev.contractId,
+          ev.account,
+          ev.role,
+          ev.type === 'role_granted' ? 'granted' : 'revoked',
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      if (ev.type === 'role_granted') {
+        await client.query(
+          `INSERT INTO role_holders (contract_id, account, role, updated_at)
+           VALUES ($1,$2,$3,$4) ON CONFLICT (contract_id, account, role) DO UPDATE
+           SET updated_at = EXCLUDED.updated_at`,
+          [ev.contractId, ev.account, ev.role, ev.closedAt],
+        );
+      } else {
+        await client.query(
+          `DELETE FROM role_holders WHERE contract_id = $1 AND account = $2 AND role = $3`,
+          [ev.contractId, ev.account, ev.role],
+        );
+      }
+      return;
+
+    case 'slasher_changed': {
+      // A slasher change revokes the old slasher and grants the role to the new one.
+      await client.query(
+        `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
+         VALUES ($1,$2,$3,'Slasher','revoked',$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [ev.eventId, ev.contractId, ev.old, ev.ledger, ev.txHash, ev.closedAt],
+      );
+      await client.query(
+        `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
+         VALUES ($1,$2,$3,'Slasher','granted',$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [
+          `${ev.eventId}-new`,
+          ev.contractId,
+          ev.new,
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      await client.query(
+        `DELETE FROM role_holders WHERE contract_id = $1 AND account = $2 AND role = 'Slasher'`,
+        [ev.contractId, ev.old],
+      );
+      await client.query(
+        `INSERT INTO role_holders (contract_id, account, role, updated_at)
+         VALUES ($1,$2,'Slasher',$3) ON CONFLICT (contract_id, account, role) DO UPDATE
+         SET updated_at = EXCLUDED.updated_at`,
+        [ev.contractId, ev.new, ev.closedAt],
+      );
+      return;
+    }
+
     case 'verifier_updated':
       await client.query(
         `INSERT INTO verifiers (address, active) VALUES ($1, $2)
