@@ -221,7 +221,12 @@ describe('Indexer', () => {
       events.finalized(7n, 0),
     ]);
     await indexerFor(chain).syncOnce();
-    const row = (await db.query('SELECT state, ready_at, blocked_by FROM milestone_challenge_state WHERE campaign_id=$1 AND milestone_index=$2', ['7', 0])).rows[0];
+    const row = (
+      await db.query(
+        'SELECT state, ready_at, blocked_by FROM milestone_challenge_state WHERE campaign_id=$1 AND milestone_index=$2',
+        ['7', 0],
+      )
+    ).rows[0];
     expect(row.state).toBe('finalized');
     expect(row.blocked_by).toBeNull();
   });
@@ -229,7 +234,8 @@ describe('Indexer', () => {
   it('stores approvals and rejections per milestone (#205)', async () => {
     const chain = new FakeChain();
     const campaign = chainCampaign({ id: 8n });
-    const v1 = account(); const v2 = account();
+    const v1 = account();
+    const v2 = account();
     chain.campaigns.set(8n, campaign);
     chain.pages.push([
       events.created(8n, campaign.creator),
@@ -238,16 +244,30 @@ describe('Indexer', () => {
       events.rejected(8n, 1, v1, 3, 'ipfs://why'),
     ]);
     await indexerFor(chain).syncOnce();
-    const approvals = (await db.query('SELECT verifier, approvals_count, threshold FROM milestone_approvals WHERE campaign_id=$1 ORDER BY approvals_count', ['8'])).rows;
-    expect(approvals).toMatchObject([{ verifier: v1, approvals_count: 1, threshold: 2 }, { verifier: v2, approvals_count: 2, threshold: 2 }]);
-    const rej = (await db.query('SELECT verifier, reason, details_uri FROM milestone_rejections WHERE campaign_id=$1', ['8'])).rows[0];
+    const approvals = (
+      await db.query(
+        'SELECT verifier, approvals_count, threshold FROM milestone_approvals WHERE campaign_id=$1 ORDER BY approvals_count',
+        ['8'],
+      )
+    ).rows;
+    expect(approvals).toMatchObject([
+      { verifier: v1, approvals_count: 1, threshold: 2 },
+      { verifier: v2, approvals_count: 2, threshold: 2 },
+    ]);
+    const rej = (
+      await db.query(
+        'SELECT verifier, reason, details_uri FROM milestone_rejections WHERE campaign_id=$1',
+        ['8'],
+      )
+    ).rows[0];
     expect(rej).toMatchObject({ verifier: v1, reason: 3, details_uri: 'ipfs://why' });
   });
 
   it('stores claimed and paid events (#206 #207)', async () => {
     const chain = new FakeChain();
     const campaign = chainCampaign({ id: 9n });
-    const r1 = account(); const r2 = account();
+    const r1 = account();
+    const r2 = account();
     chain.campaigns.set(9n, campaign);
     chain.pages.push([
       events.created(9n, campaign.creator),
@@ -257,9 +277,191 @@ describe('Indexer', () => {
       events.paid(9n, r2, 40n),
     ]);
     await indexerFor(chain).syncOnce();
-    expect((await db.query('SELECT sum(amount)::text AS total FROM milestone_claims WHERE campaign_id=$1', ['9'])).rows[0].total).toBe('150');
-    const paid = (await db.query('SELECT recipient, amount FROM milestone_payments WHERE campaign_id=$1 ORDER BY amount DESC', ['9'])).rows;
-    expect(paid).toEqual([{ recipient: r1, amount: '60' }, { recipient: r2, amount: '40' }]);
+    expect(
+      (
+        await db.query(
+          'SELECT sum(amount)::text AS total FROM milestone_claims WHERE campaign_id=$1',
+          ['9'],
+        )
+      ).rows[0].total,
+    ).toBe('150');
+    const paid = (
+      await db.query(
+        'SELECT recipient, amount FROM milestone_payments WHERE campaign_id=$1 ORDER BY amount DESC',
+        ['9'],
+      )
+    ).rows;
+    expect(paid).toEqual([
+      { recipient: r1, amount: '60' },
+      { recipient: r2, amount: '40' },
+    ]);
+  });
+
+  it('indexes verifier profile URIs without activating unapproved verifiers', async () => {
+    const chain = new FakeChain();
+    const verifier = account();
+    chain.pages.push(
+      [events.verifierProfileUpdated(verifier, 'ipfs://profile-v1')],
+      [
+        events.verifier(verifier, true),
+        events.verifierProfileUpdated(verifier, 'ipfs://profile-v2'),
+      ],
+    );
+    const indexer = indexerFor(chain);
+
+    await indexer.syncOnce();
+    const initial = await db.query<{ active: boolean; profile_uri: string | null }>(
+      'SELECT active, profile_uri FROM verifiers WHERE address = $1',
+      [verifier],
+    );
+    expect(initial.rows[0]).toEqual({ active: false, profile_uri: 'ipfs://profile-v1' });
+
+    await indexer.syncOnce();
+    const updated = await db.query<{ active: boolean; profile_uri: string | null }>(
+      'SELECT active, profile_uri FROM verifiers WHERE address = $1',
+      [verifier],
+    );
+    expect(updated.rows[0]).toEqual({ active: true, profile_uri: 'ipfs://profile-v2' });
+  });
+
+  it('relinks campaign metadata on meta_upd and preserves earlier URI history', async () => {
+    const chain = new FakeChain();
+    const firstId = '00000000-0000-0000-0000-000000000101';
+    const secondId = '00000000-0000-0000-0000-000000000102';
+    const firstUri = `http://api.test/metadata/${firstId}`;
+    const secondUri = `http://api.test/metadata/${secondId}`;
+    await db.query(
+      `INSERT INTO campaign_metadata (id, title, summary, description, location)
+       VALUES
+         ($1, 'Original title', 'Original summary text', 'Original description body text', 'Kogi'),
+         ($2, 'Updated title', 'Updated summary text', 'Updated description body text', 'Lagos')`,
+      [firstId, secondId],
+    );
+
+    const campaign = chainCampaign({ id: 7n, metadataUri: firstUri });
+    chain.campaigns.set(7n, campaign);
+    chain.pages.push([events.created(7n, campaign.creator)]);
+    const indexer = indexerFor(chain);
+    await indexer.syncOnce();
+
+    const updateEvent = events.metadataUpdated(7n, firstUri, secondUri);
+    chain.campaigns.set(7n, { ...campaign, metadataUri: secondUri });
+    chain.pages.push([updateEvent], [updateEvent]);
+    await indexer.syncOnce();
+    await indexer.syncOnce();
+
+    const row = await db.query<{
+      metadata_uri: string;
+      metadata_id: string | null;
+      metadata_updated_at: Date | null;
+    }>('SELECT metadata_uri, metadata_id, metadata_updated_at FROM campaigns WHERE id = $1', ['7']);
+    expect(row.rows[0]?.metadata_uri).toBe(secondUri);
+    expect(row.rows[0]?.metadata_id).toBe(secondId);
+    expect(row.rows[0]?.metadata_updated_at).toBeInstanceOf(Date);
+
+    const history = await db.query<{
+      old_uri: string;
+      new_uri: string;
+      old_metadata_id: string | null;
+      new_metadata_id: string | null;
+    }>(
+      'SELECT old_uri, new_uri, old_metadata_id, new_metadata_id FROM campaign_metadata_history WHERE campaign_id = $1',
+      ['7'],
+    );
+    expect(history.rows).toEqual([
+      {
+        old_uri: firstUri,
+        new_uri: secondUri,
+        old_metadata_id: firstId,
+        new_metadata_id: secondId,
+      },
+    ]);
+
+    // Switching to a foreign URI clears metadata_id rather than keeping stale local metadata.
+    chain.campaigns.set(7n, { ...campaign, metadataUri: 'ipfs://external-v3' });
+    chain.pages.push([events.metadataUpdated(7n, secondUri, 'ipfs://external-v3')]);
+    await indexer.syncOnce();
+    const foreign = await db.query<{ metadata_uri: string; metadata_id: string | null }>(
+      'SELECT metadata_uri, metadata_id FROM campaigns WHERE id = $1',
+      ['7'],
+    );
+    expect(foreign.rows[0]).toEqual({ metadata_uri: 'ipfs://external-v3', metadata_id: null });
+  });
+
+  it('records deadline extensions and updates the campaign deadline', async () => {
+    const chain = new FakeChain();
+    const initialDeadline = 1_800_000_000n;
+    const secondDeadline = 1_800_086_400n;
+    const thirdDeadline = 1_800_172_800n;
+    const campaign = chainCampaign({ id: 8n, deadline: initialDeadline });
+    chain.campaigns.set(8n, campaign);
+    chain.pages.push([events.created(8n, campaign.creator)]);
+    const indexer = indexerFor(chain);
+    await indexer.syncOnce();
+
+    const firstExt = events.deadlineExtended(8n, initialDeadline, secondDeadline, 'dl_ext');
+    chain.campaigns.set(8n, { ...campaign, deadline: secondDeadline });
+    chain.pages.push([firstExt], [firstExt]);
+    await indexer.syncOnce();
+    await indexer.syncOnce();
+
+    chain.campaigns.set(8n, { ...campaign, deadline: thirdDeadline });
+    chain.pages.push([events.deadlineExtended(8n, secondDeadline, thirdDeadline, 'cmp_ext')]);
+    await indexer.syncOnce();
+
+    const stored = await db.query<{ deadline: Date }>(
+      'SELECT deadline FROM campaigns WHERE id = $1',
+      ['8'],
+    );
+    expect(stored.rows[0]?.deadline.toISOString()).toBe(
+      new Date(Number(thirdDeadline) * 1000).toISOString(),
+    );
+
+    const exts = await db.query<{ old_deadline: Date; new_deadline: Date }>(
+      'SELECT old_deadline, new_deadline FROM deadline_extensions WHERE campaign_id = $1 ORDER BY created_at ASC, event_id ASC',
+      ['8'],
+    );
+    expect(
+      exts.rows.map((r) => [r.old_deadline.toISOString(), r.new_deadline.toISOString()]),
+    ).toEqual([
+      [
+        new Date(Number(initialDeadline) * 1000).toISOString(),
+        new Date(Number(secondDeadline) * 1000).toISOString(),
+      ],
+      [
+        new Date(Number(secondDeadline) * 1000).toISOString(),
+        new Date(Number(thirdDeadline) * 1000).toISOString(),
+      ],
+    ]);
+  });
+
+  it('indexes platform fee and treasury updates for /config', async () => {
+    const chain = new FakeChain();
+    const firstTreasury = account();
+    const secondTreasury = account();
+
+    expect((await app.inject({ url: '/config' })).json()).toMatchObject({
+      platformFeeBps: null,
+      treasury: null,
+    });
+
+    chain.pages.push(
+      [events.platformFeeUpdated(150), events.treasuryUpdated(firstTreasury)],
+      [events.platformFeeUpdated(250), events.treasuryUpdatedLegacy(secondTreasury)],
+    );
+    const indexer = indexerFor(chain);
+
+    await indexer.syncOnce();
+    expect((await app.inject({ url: '/config' })).json()).toMatchObject({
+      platformFeeBps: 150,
+      treasury: firstTreasury,
+    });
+
+    await indexer.syncOnce();
+    expect((await app.inject({ url: '/config' })).json()).toMatchObject({
+      platformFeeBps: 250,
+      treasury: secondTreasury,
+    });
   });
 
   // ── Issue #23: cursor-retention recovery ─────────────────────────────────

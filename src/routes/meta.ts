@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { getPlatformStats, getStatsHistory } from '../indexer/stats.js';
 import { setCacheHeaders } from '../lib/cache.js';
-import { amount, nullableDateTime, nullableInteger } from '../lib/openapi.js';
+import { amount, nullableDateTime, nullableInteger, nullableString } from '../lib/openapi.js';
 
 const flag = { type: 'boolean' } as const;
 const count = { type: 'integer' } as const;
@@ -29,10 +29,21 @@ async function getContractState(app: FastifyInstance) {
     paused: boolean;
     wasm_hash: string | null;
     schema_version: number | null;
-  }>('SELECT paused, wasm_hash, schema_version FROM contract_state WHERE contract_id = $1', [
-    app.config.AIDLINE_CONTRACT_ID,
-  ]);
-  return rows[0] ?? { paused: false, wasm_hash: null, schema_version: null };
+    platform_fee_bps: number | null;
+    treasury: string | null;
+  }>(
+    'SELECT paused, wasm_hash, schema_version, platform_fee_bps, treasury FROM contract_state WHERE contract_id = $1',
+    [app.config.AIDLINE_CONTRACT_ID],
+  );
+  return (
+    rows[0] ?? {
+      paused: false,
+      wasm_hash: null,
+      schema_version: null,
+      platform_fee_bps: null,
+      treasury: null,
+    }
+  );
 }
 
 export async function metaRoutes(app: FastifyInstance) {
@@ -243,8 +254,10 @@ export async function metaRoutes(app: FastifyInstance) {
               contractId: { type: 'string' },
               tokenId: { type: 'string' },
               paused: flag,
-              wasmHash: { type: ['string', 'null'] },
+              wasmHash: nullableString,
               schemaVersion: nullableInteger,
+              platformFeeBps: nullableInteger,
+              treasury: nullableString,
             },
           },
         },
@@ -261,6 +274,8 @@ export async function metaRoutes(app: FastifyInstance) {
         paused: state.paused,
         wasmHash: state.wasm_hash,
         schemaVersion: state.schema_version,
+        platformFeeBps: state.platform_fee_bps,
+        treasury: state.treasury,
       };
     },
   );

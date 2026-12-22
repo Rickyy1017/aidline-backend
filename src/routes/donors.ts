@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { csvDocument, csvRow } from '../lib/csv.js';
-import { pagination, stellarAddress } from '../lib/http.js';
+import { notFound, pagination, stellarAddress } from '../lib/http.js';
 import {
   amount,
   dateTime,
@@ -189,7 +189,9 @@ export async function donorRoutes(app: FastifyInstance) {
  */
 export async function receiptRoutes(app: FastifyInstance) {
   const txHashParam = z.object({
-    txHash: z.string().regex(/^[0-9a-fA-F]{64}$/, 'the transaction hash is a 64-character hex string'),
+    txHash: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, 'the transaction hash is a 64-character hex string'),
   });
 
   app.get(

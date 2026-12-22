@@ -108,6 +108,7 @@ const CAMPAIGN_COLUMNS = `
   c.goal, c.raised, c.released, COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
   c.milestones, c.milestones_released AS "milestonesReleased",
   c.min_donation AS "minDonation", c.deadline, c.metadata_uri AS "metadataUri",
+  c.metadata_updated_at AS "metadataUpdatedAt",
   c.created_at AS "createdAt", c.beneficiaries, c.milestone_due_dates AS "milestoneDueDates",
   COALESCE(dc.donor_count, 0) AS "donorCount",
   COALESCE(rc.refund_count, 0) AS "refundCount",
@@ -199,6 +200,7 @@ const campaignSchema = {
     milestonesReleased: { type: 'integer' },
     deadline: dateTime,
     metadataUri: { type: 'string' },
+    metadataUpdatedAt: nullableDateTime,
     createdAt: dateTime,
     donorCount: { type: 'integer', description: 'Distinct donors' },
     refundCount: { type: 'integer', description: 'Distinct donors who have reclaimed a refund' },
@@ -320,6 +322,28 @@ const emergencyAdvanceItem = {
     amount,
     txHash: { type: 'string' },
     createdAt: dateTime,
+  },
+} as const;
+
+const metadataHistoryItem = {
+  type: 'object',
+  properties: {
+    oldUri: { type: 'string' },
+    newUri: { type: 'string' },
+    txHash: { type: 'string' },
+    ledger: { type: 'integer' },
+    updatedAt: dateTime,
+  },
+} as const;
+
+const deadlineExtensionItem = {
+  type: 'object',
+  properties: {
+    oldDeadline: dateTime,
+    newDeadline: dateTime,
+    txHash: { type: 'string' },
+    ledger: { type: 'integer' },
+    extendedAt: dateTime,
   },
 } as const;
 
@@ -543,6 +567,8 @@ export async function campaignRoutes(app: FastifyInstance) {
               items: milestoneSchema,
             },
             emergencyAdvances: { type: 'array', items: emergencyAdvanceItem },
+            metadataHistory: { type: 'array', items: metadataHistoryItem },
+            deadlineExtensions: { type: 'array', items: deadlineExtensionItem },
           },
         },
         404: notFoundCampaign,
@@ -563,7 +589,15 @@ export async function campaignRoutes(app: FastifyInstance) {
       const row = rows[0];
       if (!row) return notFound(reply, 'campaign');
 
-      const [releasesRes, advancesRes, challengesRes, approvalsRes, rejectionsRes] = await Promise.all([
+      const [
+        releasesRes,
+        advancesRes,
+        challengesRes,
+        approvalsRes,
+        rejectionsRes,
+        metadataHistoryRes,
+        deadlineExtensionsRes,
+      ] = await Promise.all([
         app.db.query(
           `SELECT r.event_id, r.index, r.amount, r.fee, r.amount - r.fee AS "netAmount",
                   r.proof_uri AS "proofUri", r.tx_hash AS "txHash",
@@ -596,6 +630,22 @@ export async function campaignRoutes(app: FastifyInstance) {
            FROM milestone_rejections WHERE campaign_id=$1 ORDER BY created_at DESC, event_id DESC`,
           [id.toString()],
         ),
+        app.db.query(
+          `SELECT old_uri AS "oldUri", new_uri AS "newUri", tx_hash AS "txHash",
+                  ledger, created_at AS "updatedAt"
+           FROM campaign_metadata_history
+           WHERE campaign_id = $1
+           ORDER BY created_at DESC, event_id DESC`,
+          [id.toString()],
+        ),
+        app.db.query(
+          `SELECT old_deadline AS "oldDeadline", new_deadline AS "newDeadline",
+                  tx_hash AS "txHash", ledger, created_at AS "extendedAt"
+           FROM deadline_extensions
+           WHERE campaign_id = $1
+           ORDER BY created_at DESC, event_id DESC`,
+          [id.toString()],
+        ),
       ]);
       const base = app.config.PUBLIC_BASE_URL;
       const paymentsRes = await app.db.query(
@@ -608,7 +658,12 @@ export async function campaignRoutes(app: FastifyInstance) {
         list.push({ recipient: p.recipient, amount: p.amount });
         paymentsByTx.set(p.txHash, list);
       }
-      const byIndex = new Map(releasesRes.rows.map((r) => [r.index, { ...r, recipients: paymentsByTx.get(r.txHash) ?? [] }]));
+      const byIndex = new Map(
+        releasesRes.rows.map((r) => [
+          r.index,
+          { ...r, recipients: paymentsByTx.get(r.txHash) ?? [] },
+        ]),
+      );
       const challengeByIndex = new Map(challengesRes.rows.map((r) => [r.index, r]));
       const approvalsByIndex = new Map<number, unknown[]>();
       for (const a of approvalsRes.rows) {
@@ -646,7 +701,13 @@ export async function campaignRoutes(app: FastifyInstance) {
       });
 
       if (campaign.metadata) campaign.metadata.description = metadataDescription;
-      return { ...campaign, milestones, emergencyAdvances: advancesRes.rows };
+      return {
+        ...campaign,
+        milestones,
+        emergencyAdvances: advancesRes.rows,
+        metadataHistory: metadataHistoryRes.rows,
+        deadlineExtensions: deadlineExtensionsRes.rows,
+      };
     },
   );
 
