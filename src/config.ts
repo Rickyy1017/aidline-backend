@@ -76,8 +76,8 @@ export const configSchema = z.object({
   AIDLINE_KEEPER_SECRET: z.string().default(''),
   // Lets a production server start even when the keeper key is the contract admin (not recommended).
   KEEPER_ALLOW_ADMIN_KEY: falseBool,
-  // #7: require a wallet signature on metadata and proof uploads. Off until the frontend signs
-  // its requests; turning it on before that would block campaign creation and proof uploads.
+  // #7, #237: require a wallet signature on uploads and verifier applications. Off until the frontend signs
+  // its requests; turning it on before that would block those writes.
   REQUIRE_SIGNED_WRITES: falseBool,
   CAMPAIGN_TTL_LEDGERS: z.coerce.number().int().positive().default(172_800),
   KEEPER_TTL_THRESHOLD_LEDGERS: z.coerce.number().int().positive().default(7_200),

@@ -130,12 +130,13 @@ Every job runs on its own timer and catches its own errors, so one failing job n
 
 **When it runs.** On each request to a route that needs it:
 
-| Purpose                       | Routes                                                        | Required                                                                |
-| ----------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `metadata:create`             | `POST /metadata`                                              | only with `REQUIRE_SIGNED_WRITES=true`                                  |
-| `proof:upload`                | `POST /proofs`                                                | only with `REQUIRE_SIGNED_WRITES=true`. The signer must be the verifier |
-| `admin:verifier-applications` | `GET /verifiers/applications`                                 | always. The signer must be `ADMIN_WALLET_ADDRESS`                       |
-| `webhooks:list`               | `GET /campaigns/:id/webhooks`, `GET /webhooks/:id/deliveries` | always. The signer must be the campaign creator                         |
+| Purpose                       | Routes                                                        | Required                                                                           |
+| ----------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `metadata:create`             | `POST /metadata`                                              | only with `REQUIRE_SIGNED_WRITES=true`                                             |
+| `proof:upload`                | `POST /proofs`                                                | only with `REQUIRE_SIGNED_WRITES=true`. The signer must be the verifier            |
+| `verifier:apply`              | `POST /verifiers/applications`                                | only with `REQUIRE_SIGNED_WRITES=true`. The signer must be the address applied for |
+| `admin:verifier-applications` | `GET /verifiers/applications`                                 | always. The signer must be `ADMIN_WALLET_ADDRESS`                                  |
+| `webhooks:list`               | `GET /campaigns/:id/webhooks`, `GET /webhooks/:id/deliveries` | always. The signer must be the campaign creator                                    |
 
 **What it writes.** One `used_nonces` row per accepted signature, keyed by purpose, address and nonce, kept until the signature's own 5 minute window closes. A timer deletes expired rows every 5 minutes.
 

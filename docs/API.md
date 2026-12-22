@@ -362,7 +362,7 @@ Returns `201 { "id": "<uuid>", "uri": "http://.../metadata/<uuid>" }`. Pass `uri
 
 ### Wallet signed writes
 
-`POST /metadata` and `POST /proofs` require a SEP-53 style signature from a Stellar address. Sign a message with `Keypair.signMessage` (the SDK hashes `"Stellar Signed Message:\n" + message` with SHA-256 before signing) and send these headers:
+With `REQUIRE_SIGNED_WRITES` on, `POST /metadata`, `POST /proofs`, `POST /covers` and `POST /verifiers/applications` require a SEP-53 style signature from a Stellar address. Sign a message with `Keypair.signMessage` (the SDK hashes `"Stellar Signed Message:\n" + message` with SHA-256 before signing) and send these headers:
 
 | Header                | Value                                                            |
 | --------------------- | ---------------------------------------------------------------- |
@@ -382,7 +382,7 @@ timestamp: <timestamp>
 nonce: <nonce>
 ```
 
-For proofs use `purpose: proof:upload` and an extra final line `campaign: <campaignId>`. For webhook listing use `purpose: webhooks:list` and an extra final line `campaign: <campaignId>`. `signRequest` in `src/lib/auth.ts` shows the canonical construction; the same function is used in the tests. A captured signature cannot be replayed (nonce, stored in Postgres so it holds across restarts and instances) or reused on another route (purpose) or campaign (bound id). The frontend must add message signing to both upload flows.
+For verifier applications use `purpose: verifier:apply`. For proofs use `purpose: proof:upload` and an extra final line `campaign: <campaignId>`. For webhook listing use `purpose: webhooks:list` and an extra final line `campaign: <campaignId>`. `signRequest` in `src/lib/auth.ts` shows the canonical construction; the same function is used in the tests. A captured signature cannot be replayed (nonce, stored in Postgres so it holds across restarts and instances) or reused on another route (purpose) or campaign (bound id). The frontend must add message signing to each of these flows before the flag is turned on.
 
 ### `GET /metadata/:id`
 
@@ -502,6 +502,8 @@ Campaigns where this address is the verifier, newest first. Each item has `id`, 
 ### `POST /verifiers/applications`
 
 `{ address, orgName, website?, country, description }`. Stores a profile. The admin still has to call `add_verifier` on chain before the address shows up as active.
+
+With `REQUIRE_SIGNED_WRITES` on, the request must carry the [wallet signature headers](#wallet-signed-writes) with `purpose: verifier:apply`, signed by the `address` in the body. A missing or invalid signature returns `401`, and a signature from another wallet returns `403`.
 
 ### `GET /verifiers/applications`
 

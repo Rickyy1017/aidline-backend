@@ -41,10 +41,10 @@ For a hosted provider such as Neon, append `?sslmode=require` to the connection 
 
 ## Admin and signed writes
 
-| Variable                | Default | Notes                                                                                                 |
-| ----------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| `ADMIN_WALLET_ADDRESS`  | empty   | Stellar `G...` address whose wallet must sign each admin request. Empty disables the admin endpoint   |
-| `REQUIRE_SIGNED_WRITES` | `false` | Require a wallet signature on metadata and proof uploads. Leave off until the frontend signs requests |
+| Variable                | Default | Notes                                                                                                                                  |
+| ----------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_WALLET_ADDRESS`  | empty   | Stellar `G...` address whose wallet must sign each admin request. Empty disables the admin endpoint                                    |
+| `REQUIRE_SIGNED_WRITES` | `false` | Require a wallet signature on metadata, proof and cover uploads and verifier applications. Leave off until the frontend signs requests |
 
 ## Indexer
 
@@ -127,14 +127,14 @@ The backend never moves funds, but the TTL keeper does sign a transaction, so `A
 
 ## Signed writes
 
-`REQUIRE_SIGNED_WRITES` (default `false`) makes the metadata and proof write routes reject requests that are not signed by a wallet. It protects a campaign's metadata and proof uploads from anyone who only knows its id. Routes that take a signature always check it, whatever the flag says. The flag only controls whether the metadata and proof writes require one.
+`REQUIRE_SIGNED_WRITES` (default `false`) makes the metadata, proof, cover and verifier application write routes reject requests that are not signed by a wallet. It protects a campaign's metadata and proof uploads from anyone who only knows its id, and stops anyone from applying as a verifier for an address they do not control. Routes that take a signature always check it, whatever the flag says. The flag only controls whether these writes require one.
 
-| Variable                | Default | Notes                                                                 |
-| ----------------------- | ------- | --------------------------------------------------------------------- |
-| `REQUIRE_SIGNED_WRITES` | `false` | Require a wallet signature on metadata and proof writes               |
-| `ADMIN_WALLET_ADDRESS`  | empty   | Admin wallet. It may also delete any campaign's webhook subscriptions |
+| Variable                | Default | Notes                                                                                |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------ |
+| `REQUIRE_SIGNED_WRITES` | `false` | Require a wallet signature on metadata, proof, cover and verifier application writes |
+| `ADMIN_WALLET_ADDRESS`  | empty   | Admin wallet. It may also delete any campaign's webhook subscriptions                |
 
-Keep it `false` until the frontend signs its requests. Turning it on earlier blocks campaign creation and proof uploads. See the rollout order in [DEPLOYMENT.md](DEPLOYMENT.md#turning-on-signed-writes).
+Keep it `false` until the frontend signs its requests. Turning it on earlier blocks campaign creation, uploads and verifier applications. See the rollout order in [DEPLOYMENT.md](DEPLOYMENT.md#turning-on-signed-writes).
 
 What a client sends, as headers:
 

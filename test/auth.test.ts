@@ -143,4 +143,63 @@ describe('wallet signature authentication', () => {
     const res = await proofRequest(headers);
     expect(res.statusCode).toBe(403);
   });
+
+  describe('verifier applications (#237)', () => {
+    const apply = (address: string, headers: Record<string, string> = {}, orgName = 'Red Relief') =>
+      app.inject({
+        method: 'POST',
+        url: '/verifiers/applications',
+        headers,
+        payload: {
+          address,
+          orgName,
+          country: 'Nigeria',
+          description: 'Field verification partner for flood response in Kogi state.',
+        },
+      });
+    const stored = async () =>
+      (await db.query('SELECT address, org_name FROM verifiers ORDER BY address')).rows;
+
+    it('accepts an application signed by the address it is for', async () => {
+      const res = await apply(signer.publicKey(), signRequest(signer, 'verifier:apply'));
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toEqual({ address: signer.publicKey(), status: 'pending_review' });
+      expect(await stored()).toEqual([{ address: signer.publicKey(), org_name: 'Red Relief' }]);
+    });
+
+    it('rejects an unsigned application and stores nothing', async () => {
+      const res = await apply(signer.publicKey());
+      expect(res.statusCode).toBe(401);
+      expect(res.json().error).toBe('unauthorized');
+      expect(await stored()).toEqual([]);
+    });
+
+    it('rejects an application signed by another wallet and keeps the stored one', async () => {
+      await apply(signer.publicKey(), signRequest(signer, 'verifier:apply'));
+      const res = await apply(
+        signer.publicKey(),
+        signRequest(stranger, 'verifier:apply'),
+        'Impostor',
+      );
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe('forbidden');
+      expect(await stored()).toEqual([{ address: signer.publicKey(), org_name: 'Red Relief' }]);
+    });
+
+    it('rejects a stranger signature that claims the applicant address', async () => {
+      const headers = signRequest(stranger, 'verifier:apply');
+      headers['x-stellar-address'] = signer.publicKey();
+      expect((await apply(signer.publicKey(), headers)).statusCode).toBe(401);
+      expect(await stored()).toEqual([]);
+    });
+
+    it('rejects a signature made for another purpose, and a replayed one', async () => {
+      const other = signRequest(signer, 'metadata:create');
+      expect((await apply(signer.publicKey(), other)).statusCode).toBe(401);
+
+      const headers = signRequest(signer, 'verifier:apply');
+      expect((await apply(signer.publicKey(), headers)).statusCode).toBe(201);
+      expect((await apply(signer.publicKey(), headers)).statusCode).toBe(401);
+    });
+  });
 });
