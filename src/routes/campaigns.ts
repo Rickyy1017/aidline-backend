@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { csvDocument, csvRow } from '../lib/csv.js';
-import { notFound, pagination } from '../lib/http.js';
+import { notFound, pagination, stellarAddress } from '../lib/http.js';
 import {
   amount,
   dateTime,
@@ -62,8 +62,8 @@ const SORT_MAP = {
 const listQuery = pagination.extend({
   kind: z.enum(['emergency', 'climate']).optional(),
   status: z.enum(['active', 'completed', 'cancelled', 'expired']).optional(),
-  creator: z.string().optional(),
-  verifier: z.string().optional(),
+  creator: stellarAddress.optional(),
+  verifier: stellarAddress.optional(),
   // #2: full-text search across title, summary, location and organizer
   // A blank search is treated as no search.
   q: z
@@ -764,7 +764,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       const { rows } = await app.db.query(
         `SELECT donor, amount, tx_hash AS "txHash", created_at AS "createdAt"
        FROM donations WHERE campaign_id = $1
-       ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
+       ORDER BY created_at DESC, event_id DESC LIMIT $2 OFFSET $3`,
         [id.toString(), q.limit, q.offset],
       );
       return { items: rows };

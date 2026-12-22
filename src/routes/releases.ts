@@ -1,8 +1,17 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 
 import { etagFor, matchesEtag, setCacheHeaders } from '../lib/cache.js';
-import { pagination } from '../lib/http.js';
+import { pagination, stellarAddress } from '../lib/http.js';
 import { amount, nullableString, paginationQuery } from '../lib/openapi.js';
+
+const releasesQuery = pagination.extend({
+  campaign: z
+    .string()
+    .regex(/^\d+$/, 'campaign must be a non-negative integer')
+    .optional(),
+  verifier: stellarAddress.optional(),
+});
 
 function toRelativePath(value: string): string | null {
   if (!value) return null;
@@ -86,18 +95,28 @@ export async function releaseRoutes(app: FastifyInstance) {
       schema: {
         tags: ['releases'],
         summary: 'Recent milestone payouts, newest first',
-        querystring: paginationQuery,
+        querystring: {
+          type: 'object',
+          properties: {
+            ...paginationQuery.properties,
+            campaign: { type: 'string' },
+            verifier: { type: 'string' },
+          },
+        },
         response: {
-          200: { type: 'object', properties: { items: { type: 'array', items: release } } },
+          200: {
+            type: 'object',
+            properties: { items: { type: 'array', items: release }, total: { type: 'integer' } },
+          },
           304: { type: 'null', description: 'The client already holds this page (ETag match)' },
         },
       },
     },
     async (req, reply) => {
-      const q = pagination.parse(req.query);
+      const q = releasesQuery.parse(req.query);
       // Different pages must never share a cached response.
-      const key = `releases:${q.limit}:${q.offset}`;
-      let result = app.cache.get<{ items: unknown[] }>(key);
+      const key = `releases:${q.limit}:${q.offset}:${q.campaign ?? ''}:${q.verifier ?? ''}`;
+      let result = app.cache.get<{ items: unknown[]; total: number }>(key);
       setCacheHeaders(reply, result !== undefined);
       if (result === undefined) {
         result = await loadReleases(app, q);
@@ -115,8 +134,20 @@ export async function releaseRoutes(app: FastifyInstance) {
 
 async function loadReleases(
   app: FastifyInstance,
-  q: { limit: number; offset: number },
-): Promise<{ items: unknown[] }> {
+  q: { limit: number; offset: number; campaign?: string; verifier?: string },
+): Promise<{ items: unknown[]; total: number }> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (q.campaign) {
+    params.push(q.campaign);
+    where.push(`r.campaign_id = $${params.length}`);
+  }
+  if (q.verifier) {
+    params.push(q.verifier);
+    where.push(`c.verifier = $${params.length}`);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  params.push(q.limit, q.offset);
   const { rows } = await app.db.query(
     `SELECT r.campaign_id AS "campaignId", r.index, r.amount, r.fee,
           r.amount - r.fee AS "netAmount", r.tx_hash AS "txHash",
@@ -124,21 +155,24 @@ async function loadReleases(
           c.kind, c.verifier, v.org_name AS "verifierName",
           m.title AS "campaignTitle", m.location, m.organizer,
           CASE WHEN p.id IS NULL THEN NULL ELSE json_build_object(
-            'id', p.id, 'note', p.note, 'files', p.files) END AS proof
+            'id', p.id, 'note', p.note, 'files', p.files) END AS proof,
+          count(*) OVER()::int AS total
    FROM milestone_releases r
    JOIN campaigns c ON c.id = r.campaign_id
    LEFT JOIN campaign_metadata m ON m.id = c.metadata_id
    LEFT JOIN verifiers v ON v.address = c.verifier
    LEFT JOIN proofs p ON p.id = r.proof_id
+   ${whereSql}
    ORDER BY r.created_at DESC, r.event_id DESC
-   LIMIT $1 OFFSET $2`,
-    [q.limit, q.offset],
+   LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
   );
   const base = app.config.PUBLIC_BASE_URL;
   return {
-    items: rows.map((r) => ({
-      ...r,
-      proof: r.proof ? normalizeProofFiles(r.proof, base) : null,
-    })),
+    items: rows.map((r) => {
+      const { total: _total, ...rest } = r;
+      return { ...rest, proof: r.proof ? normalizeProofFiles(r.proof, base) : null };
+    }),
+    total: rows[0]?.total ?? 0,
   };
 }

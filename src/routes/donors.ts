@@ -98,7 +98,7 @@ export async function donorRoutes(app: FastifyInstance) {
          JOIN campaigns c ON c.id = d.campaign_id
          LEFT JOIN campaign_metadata m ON m.id = c.metadata_id
          WHERE d.donor = $1
-         ORDER BY d.created_at DESC LIMIT $2 OFFSET $3`,
+         ORDER BY d.created_at DESC, d.event_id DESC LIMIT $2 OFFSET $3`,
           [address, q.limit, q.offset],
         ),
         app.db.query(
