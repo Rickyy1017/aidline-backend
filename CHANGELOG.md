@@ -37,8 +37,13 @@ All notable changes to this project are documented here. The format follows [Kee
 - `refundCount` on campaigns, the number of distinct donors who have reclaimed a refund, next to `donorCount` (#231)
 - `/openapi.json` documents the parameters and responses of every route, including alerts, webhooks, events, categories, proofs, the donor CSV export and the newer campaign and verifier routes. A test fails when a route documents no response (#226)
 
+### Changed
+
+- `GET /events` refuses a stream with `429` instead of `503`, and the error body includes `requestId` (#239)
+
 ### Fixed
 
+- One client IP can hold at most `STREAM_MAX_PER_CLIENT` event streams (default 10), so it can no longer take every slot. `TRUST_PROXY` names the proxies whose `X-Forwarded-For` is believed (#239)
 - With `REQUIRE_SIGNED_WRITES` on, `POST /verifiers/applications` must be signed by the address it is for (`purpose: verifier:apply`), so nobody can apply in someone else's name (#237)
 - The response cache holds at most `CACHE_MAX_ENTRIES` entries (default 500), evicts the oldest first and removes expired entries every 10 seconds, so distinct queries can no longer grow memory without bound (#238)
 - The indexer module and the proof upload route load again after a bad merge, and the test database reset truncates tables that reference each other

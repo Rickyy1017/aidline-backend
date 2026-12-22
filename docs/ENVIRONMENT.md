@@ -6,16 +6,17 @@ Copy [`.env.example`](../.env.example) to `.env` for local development.
 
 ## Server
 
-| Variable          | Default                 | Notes                                                                                                              |
-| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`        | `development`           | Set to `production` to require the contract and token ids at boot                                                  |
-| `PORT`            | `4000`                  | Port the API listens on                                                                                            |
-| `HOST`            | `0.0.0.0`               | Interface to bind                                                                                                  |
-| `PUBLIC_BASE_URL` | `http://localhost:4000` | Public URL of this service. Used to build the metadata and proof URIs stored on chain. A trailing slash is removed |
-| `CORS_ORIGINS`    | `http://localhost:3000` | Comma separated full origins, or `*` alone to allow every origin (warns in production)                             |
-| `UPLOAD_DIR`      | `uploads`               | Directory for proof files                                                                                          |
-| `METRICS_ENABLED` | `true`                  | Serve Prometheus metrics at `GET /metrics`                                                                         |
-| `METRICS_TOKEN`   | empty                   | Optional bearer token required to access `GET /metrics` when set                                                   |
+| Variable          | Default                 | Notes                                                                                                                                                                                                                      |
+| ----------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`        | `development`           | Set to `production` to require the contract and token ids at boot                                                                                                                                                          |
+| `PORT`            | `4000`                  | Port the API listens on                                                                                                                                                                                                    |
+| `HOST`            | `0.0.0.0`               | Interface to bind                                                                                                                                                                                                          |
+| `PUBLIC_BASE_URL` | `http://localhost:4000` | Public URL of this service. Used to build the metadata and proof URIs stored on chain. A trailing slash is removed                                                                                                         |
+| `TRUST_PROXY`     | empty                   | Comma-separated proxy IPs, CIDR ranges or the names `loopback`, `linklocal`, `uniquelocal`. Only these peers may set the client IP through `X-Forwarded-For`. See [DEPLOYMENT.md](DEPLOYMENT.md#client-ips-behind-a-proxy) |
+| `CORS_ORIGINS`    | `http://localhost:3000` | Comma separated full origins, or `*` alone to allow every origin (warns in production)                                                                                                                                     |
+| `UPLOAD_DIR`      | `uploads`               | Directory for proof files                                                                                                                                                                                                  |
+| `METRICS_ENABLED` | `true`                  | Serve Prometheus metrics at `GET /metrics`                                                                                                                                                                                 |
+| `METRICS_TOKEN`   | empty                   | Optional bearer token required to access `GET /metrics` when set                                                                                                                                                           |
 
 Each `CORS_ORIGINS` entry must be a full origin such as `https://app.example.org`, with no path or trailing slash. An invalid entry stops the server at startup.
 
@@ -98,10 +99,11 @@ Either driver serves files from `${PUBLIC_BASE_URL}/uploads/<key>`, so proof URI
 
 ## Event stream
 
-| Variable              | Default | Notes                                                              |
-| --------------------- | ------- | ------------------------------------------------------------------ |
-| `STREAM_MAX_CLIENTS`  | `100`   | Open `GET /events` streams allowed at once. Extra requests get 503 |
-| `STREAM_HEARTBEAT_MS` | `15000` | Heartbeat interval on idle `GET /events` streams (minimum 1000)    |
+| Variable                | Default | Notes                                                                                                           |
+| ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| `STREAM_MAX_CLIENTS`    | `100`   | Open `GET /events` streams allowed at once. Extra requests get 429                                              |
+| `STREAM_MAX_PER_CLIENT` | `10`    | Open `GET /events` streams allowed per client IP. Extra requests get 429. Behind a proxy, set `TRUST_PROXY` too |
+| `STREAM_HEARTBEAT_MS`   | `15000` | Heartbeat interval on idle `GET /events` streams (minimum 1000)                                                 |
 
 ## TTL keeper
 

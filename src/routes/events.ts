@@ -43,7 +43,9 @@ export async function eventRoutes(app: FastifyInstance) {
     querystring: query,
     response: {
       200: { type: 'string', description: 'A text/event-stream' },
-      503: errorResponse('Too many event streams are open. Retry after the Retry-After header'),
+      429: errorResponse(
+        'This client, or the server, has too many event streams open. Retry after the Retry-After header',
+      ),
     },
   });
 
@@ -59,12 +61,19 @@ export async function eventRoutes(app: FastifyInstance) {
     const q = query.parse(req.query);
     const hub = app.streams;
 
-    if (hub.isFull()) {
+    const clientFull = hub.isClientFull(req.ip);
+    if (clientFull || hub.isFull()) {
       streamRefused.inc();
       return reply
-        .code(503)
+        .code(429)
         .header('retry-after', '5')
-        .send({ error: 'too_many_streams', message: 'Too many open event streams' });
+        .send({
+          error: 'too_many_streams',
+          message: clientFull
+            ? 'Too many open event streams from this client'
+            : 'Too many open event streams',
+          requestId: req.id,
+        });
     }
 
     const campaignId = q.campaignId?.toString() ?? null;
@@ -85,6 +94,7 @@ export async function eventRoutes(app: FastifyInstance) {
 
     const sub: Subscriber = {
       campaignId,
+      client: req.ip,
       deliver: (ev) => (replaying ? waiting.push(ev) : send(ev)),
       close: () => close(),
     };

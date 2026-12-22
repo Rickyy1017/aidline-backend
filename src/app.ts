@@ -123,6 +123,9 @@ export async function buildApp(
         : randomUUID();
     },
     requestIdHeader: false,
+    // Without this, `req.ip` behind a proxy is the proxy's address and every visitor shares one
+    // per-client limit. Only listed proxies are believed, so clients cannot spoof their address.
+    trustProxy: config.TRUST_PROXY || false,
   });
   app.decorate('db', db);
   app.decorate('config', config);
@@ -131,7 +134,10 @@ export async function buildApp(
   app.addHook('onClose', async () => clearInterval(cachePruner));
   app.decorate('storage', createStorage(config));
   app.decorate('verifierStats', services.verifierStats ?? null);
-  app.decorate('streams', new EventStreamHub(config.STREAM_MAX_CLIENTS));
+  app.decorate(
+    'streams',
+    new EventStreamHub(config.STREAM_MAX_CLIENTS, config.STREAM_MAX_PER_CLIENT),
+  );
   // Routes validate input with zod. The JSON schemas on routes exist for the OpenAPI document
   // and response serialization, so Fastify must not validate with them as well.
   app.setValidatorCompiler(() => () => true);

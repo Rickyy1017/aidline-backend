@@ -17,10 +17,11 @@ function donation(campaignId: bigint, eventId: string): AidlineEvent {
   };
 }
 
-function subscriber(campaignId: string | null) {
+function subscriber(campaignId: string | null, client = '192.0.2.1') {
   const received: StreamEvent[] = [];
   const sub: Subscriber = {
     campaignId,
+    client,
     deliver: (ev: StreamEvent) => {
       received.push(ev);
     },
@@ -31,7 +32,7 @@ function subscriber(campaignId: string | null) {
 
 describe('EventStreamHub publish', () => {
   it('delivers only events for the campaign a subscriber filtered on', () => {
-    const hub = new EventStreamHub(10);
+    const hub = new EventStreamHub(10, 10);
     const one = subscriber('1');
     const all = subscriber(null);
     hub.add(one.sub);
@@ -47,7 +48,7 @@ describe('EventStreamHub publish', () => {
 
 describe('EventStreamHub limit', () => {
   it('reports full once maxStreams subscribers are open', () => {
-    const hub = new EventStreamHub(2);
+    const hub = new EventStreamHub(2, 2);
     const first = subscriber(null);
     const second = subscriber(null);
 
@@ -64,9 +65,26 @@ describe('EventStreamHub limit', () => {
   });
 });
 
+describe('EventStreamHub per-client limit (#239)', () => {
+  it('counts each client separately and frees a slot when a stream closes', () => {
+    const hub = new EventStreamHub(10, 2);
+    const first = subscriber(null, '192.0.2.1');
+    hub.add(first.sub);
+    expect(hub.isClientFull('192.0.2.1')).toBe(false);
+    hub.add(subscriber(null, '192.0.2.1').sub);
+
+    expect(hub.isClientFull('192.0.2.1')).toBe(true);
+    expect(hub.isClientFull('192.0.2.2')).toBe(false);
+    expect(hub.isFull()).toBe(false);
+
+    hub.remove(first.sub);
+    expect(hub.isClientFull('192.0.2.1')).toBe(false);
+  });
+});
+
 describe('EventStreamHub unsubscribe', () => {
   it('stops delivering to a removed subscriber', () => {
-    const hub = new EventStreamHub(10);
+    const hub = new EventStreamHub(10, 10);
     const gone = subscriber(null);
     const kept = subscriber(null);
     hub.add(gone.sub);
@@ -81,7 +99,7 @@ describe('EventStreamHub unsubscribe', () => {
   });
 
   it('ignores removing a subscriber that was never added', () => {
-    const hub = new EventStreamHub(10);
+    const hub = new EventStreamHub(10, 10);
     hub.remove(subscriber(null).sub);
     expect(hub.size).toBe(0);
   });
@@ -89,7 +107,7 @@ describe('EventStreamHub unsubscribe', () => {
 
 describe('EventStreamHub closeAll', () => {
   it('closes every open stream once and forgets them', () => {
-    const hub = new EventStreamHub(10);
+    const hub = new EventStreamHub(10, 10);
     const a = subscriber(null);
     const b = subscriber('1');
     hub.add(a.sub);

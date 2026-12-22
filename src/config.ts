@@ -15,6 +15,9 @@ export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().int().default(4000),
   HOST: z.string().default('0.0.0.0'),
+  // Comma-separated IPs, CIDR ranges or the names loopback, linklocal and uniquelocal. Only these
+  // peers may set the client address through X-Forwarded-For. Empty trusts nobody.
+  TRUST_PROXY: z.string().default(''),
   PUBLIC_BASE_URL: z.url().default('http://localhost:4000'),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   DATABASE_URL: z.string().default('postgres://aidline:aidline@localhost:5433/aidline'),
@@ -52,6 +55,8 @@ export const configSchema = z.object({
 
   // Live event stream (GET /events). Heartbeats keep idle connections open through proxies.
   STREAM_MAX_CLIENTS: z.coerce.number().int().min(1).default(100),
+  // Streams one client IP may hold, so a single client cannot take every slot (#239).
+  STREAM_MAX_PER_CLIENT: z.coerce.number().int().min(1).default(10),
   STREAM_HEARTBEAT_MS: z.coerce.number().int().min(1000).default(15_000),
   PROOFS_MAX_PER_MILESTONE: z.coerce.number().int().min(1).default(10),
 

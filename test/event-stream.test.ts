@@ -221,20 +221,61 @@ describe('GET /events', () => {
   });
 });
 
-describe('GET /events connection limit', () => {
-  it('answers 503 once the stream limit is reached', async () => {
-    const s = await startApp({ STREAM_MAX_CLIENTS: '1' });
-    const held = await Sse.open(`${s.base}/events`);
-    try {
-      await held.waitFor('retry: 5000');
-      const rejected = await fetch(`${s.base}/events`);
-      expect(rejected.status).toBe(503);
-      expect(rejected.headers.get('retry-after')).toBe('5');
-      expect((await rejected.json()).error).toBe('too_many_streams');
-    } finally {
-      await held.cancel();
-      await s.app.close();
-      await s.db.end();
-    }
+describe('GET /events connection limits', () => {
+  let s: Started;
+  const open: Sse[] = [];
+
+  /** Opens a stream and waits for its first bytes, so it is registered with the hub. */
+  async function hold(headers: Record<string, string> = {}) {
+    const sse = await Sse.open(`${s.base}/events`, headers);
+    open.push(sse);
+    expect(sse.status).toBe(200);
+    await sse.waitFor('retry: 5000');
+    return sse;
+  }
+
+  async function expectRefused(message: string, headers: Record<string, string> = {}) {
+    const res = await fetch(`${s.base}/events`, { headers });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'too_many_streams',
+      message,
+      requestId: res.headers.get('x-request-id'),
+    });
+  }
+
+  const from = (ip: string) => ({ 'x-forwarded-for': ip });
+
+  afterEach(async () => {
+    await Promise.all(open.splice(0).map((sse) => sse.cancel()));
+    await s.app.close();
+    await s.db.end();
+  });
+
+  it('answers 429 once the total limit is reached, whoever asks', async () => {
+    s = await startApp({ STREAM_MAX_CLIENTS: '2', TRUST_PROXY: 'loopback' });
+    await hold(from('192.0.2.1'));
+    await hold(from('192.0.2.2'));
+    await expectRefused('Too many open event streams', from('192.0.2.3'));
+  });
+
+  it('answers 429 to a client at its own limit while others still connect (#239)', async () => {
+    s = await startApp({ STREAM_MAX_PER_CLIENT: '2', TRUST_PROXY: 'loopback' });
+    const first = await hold(from('192.0.2.1'));
+    await hold(from('192.0.2.1'));
+    await expectRefused('Too many open event streams from this client', from('192.0.2.1'));
+    await hold(from('192.0.2.2'));
+
+    // Closing a stream gives the slot back.
+    await first.cancel();
+    await expect.poll(() => s.app.streams.size).toBe(2);
+    await hold(from('192.0.2.1'));
+  });
+
+  it('ignores X-Forwarded-For from a peer that is not a trusted proxy', async () => {
+    s = await startApp({ STREAM_MAX_PER_CLIENT: '1' });
+    await hold(from('192.0.2.1'));
+    await expectRefused('Too many open event streams from this client', from('192.0.2.2'));
   });
 });

@@ -615,7 +615,7 @@ data: {"campaignId":"0","actor":"G...","amount":"500","milestoneIndex":null,"txH
 
 **Heartbeats**: an idle connection receives a `: heartbeat` comment line every `STREAM_HEARTBEAT_MS` (default 15 seconds). A `retry: 5000` line is sent on connect.
 
-**Limits**: at most `STREAM_MAX_CLIENTS` streams (default 100) are open at once. Above that the API answers `503` with `Retry-After: 5` and error `too_many_streams`. The stream closes cleanly when the server shuts down.
+**Limits**: at most `STREAM_MAX_CLIENTS` streams (default 100) are open at once, and at most `STREAM_MAX_PER_CLIENT` (default 10) per client IP. Above either limit the API answers `429` with `Retry-After: 5` and error `too_many_streams`. The stream closes cleanly when the server shuts down.
 
 **Scope**: the stream is served by the same process that runs the indexer. Events the indexer parks while waiting for a campaign read are sent when that campaign resolves, and remain available to resumed clients from the database.
 

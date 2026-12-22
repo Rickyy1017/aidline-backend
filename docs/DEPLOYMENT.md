@@ -152,6 +152,12 @@ Do not point this backend at mainnet until the contract has had an external audi
 | Server exits at startup                    | An environment variable failed validation. The error names the variable                             |
 | Requests hang and logs show `DB not ready` | The database is unreachable, suspended or deleted. The server waits for it before listening         |
 
+## Client IPs behind a proxy
+
+Rate limits and the per-client stream limit (`STREAM_MAX_PER_CLIENT`) count by client IP. Behind a load balancer the connecting address is the proxy, so unless `TRUST_PROXY` is set all visitors share one allowance.
+
+Set `TRUST_PROXY` to the addresses of every proxy between the client and the API, for example `uniquelocal` for a load balancer on a private network, plus the published ranges of a CDN in front of it. List only proxies you control or rely on: a trusted peer can claim any client address, so a range that is too wide lets clients dodge the limits.
+
 ## Turning on signed writes
 
 Signed writes protect metadata, proof and cover uploads, and verifier applications. Roll them out in this order:

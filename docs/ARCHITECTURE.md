@@ -92,7 +92,7 @@ Every job runs on its own timer and catches its own errors, so one failing job n
 
 **What it writes.** Nothing. It reads `donations`, `refunds`, `milestone_releases` and `campaigns` for the replay.
 
-**How it fails.** The hub lives in memory in one process, with no broker. Only the process that runs the indexer publishes live events, so a separate API instance with `INDEXER_ENABLED=false` can replay history but never sends live events. Past `STREAM_MAX_CLIENTS` open streams, new requests get `503` with `Retry-After: 5`. If the replay query fails, that stream is closed and the client reconnects. An error while publishing is logged and never stops the indexer.
+**How it fails.** The hub lives in memory in one process, with no broker. Only the process that runs the indexer publishes live events, so a separate API instance with `INDEXER_ENABLED=false` can replay history but never sends live events. Past `STREAM_MAX_CLIENTS` open streams, or `STREAM_MAX_PER_CLIENT` from one client IP, new requests get `429` with `Retry-After: 5`. If the replay query fails, that stream is closed and the client reconnects. An error while publishing is logged and never stops the indexer.
 
 ### Proof file storage
 
