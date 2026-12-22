@@ -75,6 +75,34 @@ Default Node.js process metrics (`process_*`, `nodejs_*`) are included. Scrapes 
 
 The contract admins the indexer has seen, as `admins` (current addresses), and `changes` (every recorded addition or removal with its ledger and transaction, oldest first).
 
+### `GET /roles`
+
+Who currently holds each contract role, from the indexed role grants, revocations and slasher changes. Returns `role_holders` (each with `account` and `role`, one of `Admin`, `VerifierManager` or `Slasher`) and `slasher`, the current holder of the `Slasher` role or `null`.
+
+### `GET /timelock`
+
+Sensitive admin actions going through the contract's time lock, newest first, so a change is visible before it takes effect. Paginated with `limit` and `offset`. Pass `status=queued`, `status=cancelled` or `status=executed` for one state only.
+
+```json
+{
+  "items": [
+    {
+      "actionId": "3",
+      "contractId": "C...",
+      "status": "queued",
+      "eta": "2026-12-24T10:00:00.000Z",
+      "queuedAt": "2026-12-22T10:00:00.000Z",
+      "queuedTxHash": "...",
+      "resolvedAt": null,
+      "resolvedTxHash": null
+    }
+  ],
+  "total": 1
+}
+```
+
+`eta` is the earliest time anyone may execute the action. `resolvedAt` and `resolvedTxHash` describe the cancellation or execution. `eta` and the `queued` fields are `null` when the action was queued before the indexed history starts. The contract emits no event when a queued action passes its execution window, so an expired action stays `queued`.
+
 ### `GET /config`
 
 Network details and indexed contract status: `network`, `networkPassphrase`, `rpcUrl`, `contractId`, `tokenId`, `paused`, `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury`. `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury` are `null` until their corresponding events have been indexed.
@@ -102,7 +130,7 @@ Returns `{ items }`, containing the currently allowed token contract addresses f
 
 `totalPledged` is the sum of all pledge amounts indexed from the contract. `totalMatched` is the sum of sponsor pool matches. Money held in escrow is `totalDonated - totalReleased - totalRefunded`.
 
-Responses are cached in memory for 10 seconds and carry `Cache-Control: public, max-age=10`. The `X-Cache` header is `MISS` on a fresh response and `HIT` when served from the cache. Indexer writes invalidate the cache immediately.
+Responses are cached in memory for 10 seconds and carry `Cache-Control: public, max-age=10`. The `X-Cache` header is `MISS` on a fresh response and `HIT` when served from the cache. Indexer writes invalidate the cache immediately. The cache holds at most `CACHE_MAX_ENTRIES` responses (default 500) and evicts the oldest first.
 
 ### `GET /stats/history`
 
@@ -358,7 +386,7 @@ Returns `201 { "id": "<uuid>", "uri": "http://.../metadata/<uuid>" }`. Pass `uri
 
 ### Wallet signed writes
 
-`POST /metadata` and `POST /proofs` require a SEP-53 style signature from a Stellar address. Sign a message with `Keypair.signMessage` (the SDK hashes `"Stellar Signed Message:\n" + message` with SHA-256 before signing) and send these headers:
+With `REQUIRE_SIGNED_WRITES` on, `POST /metadata`, `POST /proofs`, `POST /covers` and `POST /verifiers/applications` require a SEP-53 style signature from a Stellar address. Sign a message with `Keypair.signMessage` (the SDK hashes `"Stellar Signed Message:\n" + message` with SHA-256 before signing) and send these headers:
 
 | Header                | Value                                                            |
 | --------------------- | ---------------------------------------------------------------- |
@@ -378,7 +406,7 @@ timestamp: <timestamp>
 nonce: <nonce>
 ```
 
-For proofs use `purpose: proof:upload` and an extra final line `campaign: <campaignId>`. For webhook listing use `purpose: webhooks:list` and an extra final line `campaign: <campaignId>`. `signRequest` in `src/lib/auth.ts` shows the canonical construction; the same function is used in the tests. A captured signature cannot be replayed (nonce, stored in Postgres so it holds across restarts and instances) or reused on another route (purpose) or campaign (bound id). The frontend must add message signing to both upload flows.
+For verifier applications use `purpose: verifier:apply`. For proofs use `purpose: proof:upload` and an extra final line `campaign: <campaignId>`. For webhook listing use `purpose: webhooks:list` and an extra final line `campaign: <campaignId>`. `signRequest` in `src/lib/auth.ts` shows the canonical construction; the same function is used in the tests. A captured signature cannot be replayed (nonce, stored in Postgres so it holds across restarts and instances) or reused on another route (purpose) or campaign (bound id). The frontend must add message signing to each of these flows before the flag is turned on.
 
 ### `GET /metadata/:id`
 
@@ -499,6 +527,8 @@ Campaigns where this address is the verifier, newest first. Each item has `id`, 
 
 `{ address, orgName, website?, country, description }`. Stores a profile. The admin still has to call `add_verifier` on chain before the address shows up as active.
 
+With `REQUIRE_SIGNED_WRITES` on, the request must carry the [wallet signature headers](#wallet-signed-writes) with `purpose: verifier:apply`, signed by the `address` in the body. A missing or invalid signature returns `401`, and a signature from another wallet returns `403`.
+
 ### `GET /verifiers/applications`
 
 Admin review queue: applications that are not yet active on chain. Requires the wallet signature headers with `purpose: admin:verifier-applications`, signed by the address in `ADMIN_WALLET_ADDRESS`. Paginated with `limit` and `offset`. Returns `{ items, total }`. Without a configured admin address the endpoint returns `403`.
@@ -609,7 +639,7 @@ data: {"campaignId":"0","actor":"G...","amount":"500","milestoneIndex":null,"txH
 
 **Heartbeats**: an idle connection receives a `: heartbeat` comment line every `STREAM_HEARTBEAT_MS` (default 15 seconds). A `retry: 5000` line is sent on connect.
 
-**Limits**: at most `STREAM_MAX_CLIENTS` streams (default 100) are open at once. Above that the API answers `503` with `Retry-After: 5` and error `too_many_streams`. The stream closes cleanly when the server shuts down.
+**Limits**: at most `STREAM_MAX_CLIENTS` streams (default 100) are open at once, and at most `STREAM_MAX_PER_CLIENT` (default 10) per client IP. Above either limit the API answers `429` with `Retry-After: 5` and error `too_many_streams`. The stream closes cleanly when the server shuts down.
 
 **Scope**: the stream is served by the same process that runs the indexer. Events the indexer parks while waiting for a campaign read are sent when that campaign resolves, and remain available to resumed clients from the database.
 

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `GET /timelock`, the queued, cancelled and executed admin actions with their `eta`, indexed from `tl_queue`, `tl_cancel` and `tl_exec` (#213)
 - `GET /campaigns/:id/releases`, the paged payout history of one campaign with proof, newest first (#141)
 - Error bodies include `requestId`, the same value as the `X-Request-Id` header, so a failed request can be traced from the body (#140)
 - `GET /campaigns/:id/refunds`, newest first (#1, @RaymondAbiola)
@@ -37,8 +38,15 @@ All notable changes to this project are documented here. The format follows [Kee
 - `refundCount` on campaigns, the number of distinct donors who have reclaimed a refund, next to `donorCount` (#231)
 - `/openapi.json` documents the parameters and responses of every route, including alerts, webhooks, events, categories, proofs, the donor CSV export and the newer campaign and verifier routes. A test fails when a route documents no response (#226)
 
+### Changed
+
+- `GET /events` refuses a stream with `429` instead of `503`, and the error body includes `requestId` (#239)
+
 ### Fixed
 
+- One client IP can hold at most `STREAM_MAX_PER_CLIENT` event streams (default 10), so it can no longer take every slot. `TRUST_PROXY` names the proxies whose `X-Forwarded-For` is believed (#239)
+- With `REQUIRE_SIGNED_WRITES` on, `POST /verifiers/applications` must be signed by the address it is for (`purpose: verifier:apply`), so nobody can apply in someone else's name (#237)
+- The response cache holds at most `CACHE_MAX_ENTRIES` entries (default 500), evicts the oldest first and removes expired entries every 10 seconds, so distinct queries can no longer grow memory without bound (#238)
 - The indexer module and the proof upload route load again after a bad merge, and the test database reset truncates tables that reference each other
 - Proof files are stored with an extension taken from their validated type instead of the uploaded filename. Before, a file named `x.html` sent as `image/png` was served as HTML from the API's origin
 - Two parallel implementations of indexer recovery, stats history and search were merged into one each; a migration renumbered and duplicate tables dropped

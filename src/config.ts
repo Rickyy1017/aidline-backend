@@ -15,6 +15,9 @@ export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().int().default(4000),
   HOST: z.string().default('0.0.0.0'),
+  // Comma-separated IPs, CIDR ranges or the names loopback, linklocal and uniquelocal. Only these
+  // peers may set the client address through X-Forwarded-For. Empty trusts nobody.
+  TRUST_PROXY: z.string().default(''),
   PUBLIC_BASE_URL: z.url().default('http://localhost:4000'),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   DATABASE_URL: z.string().default('postgres://aidline:aidline@localhost:5433/aidline'),
@@ -47,8 +50,13 @@ export const configSchema = z.object({
   GDACS_FEED_URL: z.url().default('https://www.gdacs.org/xml/rss.xml'),
   GDACS_POLL_MS: z.coerce.number().int().min(60_000).default(300_000),
 
+  // Most responses the in-memory cache holds. The oldest entry is evicted past this (#238).
+  CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).default(500),
+
   // Live event stream (GET /events). Heartbeats keep idle connections open through proxies.
   STREAM_MAX_CLIENTS: z.coerce.number().int().min(1).default(100),
+  // Streams one client IP may hold, so a single client cannot take every slot (#239).
+  STREAM_MAX_PER_CLIENT: z.coerce.number().int().min(1).default(10),
   STREAM_HEARTBEAT_MS: z.coerce.number().int().min(1000).default(15_000),
   PROOFS_MAX_PER_MILESTONE: z.coerce.number().int().min(1).default(10),
 
@@ -73,8 +81,8 @@ export const configSchema = z.object({
   AIDLINE_KEEPER_SECRET: z.string().default(''),
   // Lets a production server start even when the keeper key is the contract admin (not recommended).
   KEEPER_ALLOW_ADMIN_KEY: falseBool,
-  // #7: require a wallet signature on metadata and proof uploads. Off until the frontend signs
-  // its requests; turning it on before that would block campaign creation and proof uploads.
+  // #7, #237: require a wallet signature on uploads and verifier applications. Off until the frontend signs
+  // its requests; turning it on before that would block those writes.
   REQUIRE_SIGNED_WRITES: falseBool,
   CAMPAIGN_TTL_LEDGERS: z.coerce.number().int().positive().default(172_800),
   KEEPER_TTL_THRESHOLD_LEDGERS: z.coerce.number().int().positive().default(7_200),

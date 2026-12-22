@@ -38,21 +38,6 @@
     "last_attempt_at": "timestamp with time zone",
     "warned": "boolean"
   },
-  "contract_state": {
-    "contract_id": "text",
-    "paused": "boolean",
-    "wasm_hash": "text",
-    "schema_version": "integer",
-    "updated_at": "timestamp with time zone",
-    "platform_fee_bps": "integer",
-    "treasury": "text"
-  },
-  "contract_tokens": {
-    "contract_id": "text",
-    "token_id": "text",
-    "allowed": "boolean",
-    "updated_at": "timestamp with time zone"
-  },
   "campaigns": {
     "id": "bigint",
     "creator": "text",
@@ -80,6 +65,21 @@
     "beneficiaries": "jsonb",
     "milestone_due_dates": "jsonb",
     "metadata_updated_at": "timestamp with time zone"
+  },
+  "contract_state": {
+    "contract_id": "text",
+    "paused": "boolean",
+    "wasm_hash": "text",
+    "schema_version": "integer",
+    "updated_at": "timestamp with time zone",
+    "platform_fee_bps": "integer",
+    "treasury": "text"
+  },
+  "contract_tokens": {
+    "contract_id": "text",
+    "token_id": "text",
+    "allowed": "boolean",
+    "updated_at": "timestamp with time zone"
   },
   "daily_stats_snapshots": {
     "snapshot_date": "date",
@@ -258,6 +258,22 @@
     "tx_hash": "text",
     "created_at": "timestamp with time zone"
   },
+  "role_history": {
+    "event_id": "text",
+    "contract_id": "text",
+    "account": "text",
+    "role": "text",
+    "action": "text",
+    "ledger": "integer",
+    "tx_hash": "text",
+    "created_at": "timestamp with time zone"
+  },
+  "role_holders": {
+    "contract_id": "text",
+    "account": "text",
+    "role": "text",
+    "updated_at": "timestamp with time zone"
+  },
   "schema_migrations": {
     "name": "text",
     "applied_at": "timestamp with time zone"
@@ -292,6 +308,18 @@
     "campaign_id": "bigint",
     "sponsor": "text",
     "amount": "numeric"
+  },
+  "timelock_actions": {
+    "contract_id": "text",
+    "action_id": "bigint",
+    "status": "text",
+    "eta": "timestamp with time zone",
+    "queued_at": "timestamp with time zone",
+    "queued_ledger": "integer",
+    "queued_tx_hash": "text",
+    "resolved_at": "timestamp with time zone",
+    "resolved_ledger": "integer",
+    "resolved_tx_hash": "text"
   },
   "used_nonces": {
     "key": "text",

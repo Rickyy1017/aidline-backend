@@ -349,6 +349,19 @@ Read by the `GET /admin` route in `src/routes/meta.ts`.
 - `tx_hash` TEXT, NOT NULL.
 - `created_at` TIMESTAMPTZ, NOT NULL.
 
+### `timelock_actions`
+
+Written by `src/indexer/store.ts` for `tl_queue`, `tl_cancel` and `tl_exec` events. One row per action with its latest state; the events themselves are in `indexed_events`.
+
+Read by `src/routes/timelock.ts` for `GET /timelock`.
+
+- `contract_id` TEXT, part of the primary key.
+- `action_id` BIGINT, part of the primary key. The contract's id for the action.
+- `status` TEXT, NOT NULL. One of `queued`, `cancelled` or `executed`.
+- `eta` TIMESTAMPTZ, nullable. The earliest time the action may be executed. Null when the `tl_queue` event was never indexed.
+- `queued_at` TIMESTAMPTZ, `queued_ledger` INTEGER, `queued_tx_hash` TEXT, nullable. From the `tl_queue` event.
+- `resolved_at` TIMESTAMPTZ, `resolved_ledger` INTEGER, `resolved_tx_hash` TEXT, nullable. From the `tl_cancel` or `tl_exec` event.
+
 ### `campaign_refresh_queue`
 
 Written by `src/indexer/indexer.ts` when a campaign's state cannot be read from the contract. Its `last_attempt_at` is updated on each retry, and the row is deleted once a read succeeds.

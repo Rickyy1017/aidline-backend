@@ -152,13 +152,19 @@ Do not point this backend at mainnet until the contract has had an external audi
 | Server exits at startup                    | An environment variable failed validation. The error names the variable                             |
 | Requests hang and logs show `DB not ready` | The database is unreachable, suspended or deleted. The server waits for it before listening         |
 
+## Client IPs behind a proxy
+
+Rate limits and the per-client stream limit (`STREAM_MAX_PER_CLIENT`) count by client IP. Behind a load balancer the connecting address is the proxy, so unless `TRUST_PROXY` is set all visitors share one allowance.
+
+Set `TRUST_PROXY` to the addresses of every proxy between the client and the API, for example `uniquelocal` for a load balancer on a private network, plus the published ranges of a CDN in front of it. List only proxies you control or rely on: a trusted peer can claim any client address, so a range that is too wide lets clients dodge the limits.
+
 ## Turning on signed writes
 
-Signed writes protect metadata and proof uploads. Roll them out in this order:
+Signed writes protect metadata, proof and cover uploads, and verifier applications. Roll them out in this order:
 
 1. Deploy a frontend that signs the headers listed in [ENVIRONMENT.md](ENVIRONMENT.md#signed-writes).
 2. Confirm that signed requests succeed on a staging deployment with `REQUIRE_SIGNED_WRITES=false`.
 3. Set `REQUIRE_SIGNED_WRITES=true` on the API, then restart it.
-4. Watch for 401 responses on metadata and proof writes. Roll back by setting the flag to `false` and restarting.
+4. Watch for 401 responses on metadata, proof, cover and verifier application writes. Roll back by setting the flag to `false` and restarting.
 
 Campaign-scoped actions such as listing a campaign's webhook subscriptions, and deleting one, always require a signature. They don't depend on this flag.

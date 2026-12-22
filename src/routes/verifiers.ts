@@ -300,7 +300,7 @@ export async function verifierRoutes(app: FastifyInstance) {
         tags: ['verifiers'],
         summary: 'Apply to become a verifier',
         description:
-          'Stores or updates an application for admin review. The verifier only becomes active when the admin adds it on chain. Resubmitting the same address replaces the stored profile.',
+          'Stores or updates an application for admin review. The verifier only becomes active when the admin adds it on chain. Resubmitting the same address replaces the stored profile. With REQUIRE_SIGNED_WRITES on, the request must be signed by the address it is for.',
         body: {
           type: 'object',
           required: ['address', 'orgName', 'country', 'description'],
@@ -332,12 +332,22 @@ export async function verifierRoutes(app: FastifyInstance) {
             },
           },
           400: errorResponse('The application is invalid'),
+          401: errorResponse('A wallet signature is required while signed writes are on'),
+          403: errorResponse('The signer is not the address the application is for'),
           429: errorResponse('Too many applications from this client'),
         },
       },
     },
     async (req, reply) => {
       const a = application.parse(req.body);
+      // #237: with REQUIRE_SIGNED_WRITES on, only the owner of an address can apply for it, so
+      // nobody can file or overwrite an application in someone else's name.
+      if (
+        app.config.REQUIRE_SIGNED_WRITES &&
+        !(await verifySignedRequest(req, reply, 'verifier:apply', { expectedAddress: a.address }))
+      ) {
+        return reply;
+      }
       await app.db.query(
         `INSERT INTO verifiers (address, org_name, website, country, description, applied_at)
          VALUES ($1, $2, $3, $4, $5, now())

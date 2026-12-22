@@ -194,25 +194,29 @@ One caveat: campaigns indexed before the stream feature shipped have no stored `
 
 ## Connection limits and errors
 
-At most `STREAM_MAX_CLIENTS` concurrent streams are open (default 100). Above that, the server returns `503` with `Retry-After: 5`:
+At most `STREAM_MAX_CLIENTS` concurrent streams are open (default 100), and at most `STREAM_MAX_PER_CLIENT` from one client IP (default 10). Above either limit, the server returns `429` with `Retry-After: 5`:
 
 ```json
-{ "error": "too_many_streams", "message": "Too many open event streams" }
+{
+  "error": "too_many_streams",
+  "message": "Too many open event streams from this client",
+  "requestId": "..."
+}
 ```
 
-Wait at least 5 seconds and try again. The browser's `EventSource` retries automatically; in Node.js, honor the `Retry-After` header value.
+Wait at least 5 seconds and try again. The browser's `EventSource` does not retry after an error status, so open a new one after the delay; in Node.js, honor the `Retry-After` header value.
 
 The server closes all open streams cleanly on shutdown. `EventSource` and the Node.js retry loop above will reconnect once the server is back up. Because each reconnect sends `Last-Event-ID`, no events are lost during a rolling restart.
 
 ## Reference
 
-| Item                 | Value                                                     |
-| -------------------- | --------------------------------------------------------- |
-| Path                 | `GET /events`                                             |
-| Query parameter      | `campaignId` (optional, numeric)                          |
-| Response type        | `text/event-stream; charset=utf-8`                        |
-| Resume header        | `Last-Event-ID`                                           |
-| Retry hint           | `retry: 5000` (milliseconds)                              |
-| Heartbeat interval   | `STREAM_HEARTBEAT_MS`, default 15 000 ms                  |
-| Max open connections | `STREAM_MAX_CLIENTS`, default 100                         |
-| At-limit response    | `503` with `Retry-After: 5` and `error: too_many_streams` |
+| Item                 | Value                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| Path                 | `GET /events`                                                                        |
+| Query parameter      | `campaignId` (optional, numeric)                                                     |
+| Response type        | `text/event-stream; charset=utf-8`                                                   |
+| Resume header        | `Last-Event-ID`                                                                      |
+| Retry hint           | `retry: 5000` (milliseconds)                                                         |
+| Heartbeat interval   | `STREAM_HEARTBEAT_MS`, default 15 000 ms                                             |
+| Max open connections | `STREAM_MAX_CLIENTS`, default 100; `STREAM_MAX_PER_CLIENT`, default 10 per client IP |
+| At-limit response    | `429` with `Retry-After: 5` and `error: too_many_streams`                            |

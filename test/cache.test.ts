@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Db } from '../src/db/pool.js';
 import { Indexer } from '../src/indexer/indexer.js';
-import { CACHE_MAX_AGE, etagFor, ResponseCache } from '../src/lib/cache.js';
+import { CACHE_MAX_AGE, etagFor, ResponseCache, startCachePruner } from '../src/lib/cache.js';
 import {
   account,
   chainCampaign,
@@ -50,6 +50,56 @@ describe('ResponseCache', () => {
     expect(cache.get('a')).toBeUndefined();
     expect(cache.get('b')).toBeUndefined();
   });
+
+  it('holds at most maxEntries and evicts the oldest first (#238)', () => {
+    const cache = new ResponseCache(1000, 3);
+    for (let i = 0; i < 10; i++) cache.set(`k${i}`, i);
+    expect(cache.size).toBe(3);
+    expect(cache.get('k6')).toBeUndefined();
+    expect([cache.get('k7'), cache.get('k8'), cache.get('k9')]).toEqual([7, 8, 9]);
+  });
+
+  it('treats a rewritten key as new and does not evict another entry for it', () => {
+    const cache = new ResponseCache(1000, 2);
+    cache.set('a', 1);
+    cache.set('b', 2);
+    cache.set('a', 3);
+    expect(cache.size).toBe(2);
+    cache.set('c', 4);
+    expect(cache.get('b')).toBeUndefined();
+    expect(cache.get('a')).toBe(3);
+  });
+
+  it('removes an expired entry when it is read', () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ResponseCache(1000);
+      cache.set('a', 1);
+      vi.advanceTimersByTime(1000);
+      expect(cache.size).toBe(1);
+      expect(cache.get('a')).toBeUndefined();
+      expect(cache.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('removes expired entries periodically, without a read, and keeps live ones', () => {
+    vi.useFakeTimers();
+    const cache = new ResponseCache(1000);
+    const timer = startCachePruner(cache, 1500);
+    try {
+      cache.set('old', 1);
+      vi.advanceTimersByTime(1000);
+      cache.set('live', 2);
+      vi.advanceTimersByTime(500);
+      expect(cache.size).toBe(1);
+      expect(cache.get('live')).toBe(2);
+    } finally {
+      clearInterval(timer);
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('cached read endpoints', () => {
@@ -82,6 +132,24 @@ describe('cached read endpoints', () => {
 
     const otherPage = await app.inject({ url: '/releases?limit=2' });
     expect(otherPage.headers['x-cache']).toBe('MISS');
+  });
+
+  it('stays within CACHE_MAX_ENTRIES when a client walks through many offsets (#238)', async () => {
+    const small = await setupApp({ CACHE_MAX_ENTRIES: '5' });
+    try {
+      for (let offset = 0; offset < 12; offset++) {
+        const res = await small.app.inject({ url: `/releases?offset=${offset}` });
+        expect(res.statusCode).toBe(200);
+      }
+      expect(small.app.cache.size).toBe(5);
+      const oldest = await small.app.inject({ url: '/releases?offset=0' });
+      expect(oldest.headers['x-cache']).toBe('MISS');
+      const newest = await small.app.inject({ url: '/releases?offset=11' });
+      expect(newest.headers['x-cache']).toBe('HIT');
+    } finally {
+      await small.app.close();
+      await small.db.end();
+    }
   });
 
   it('invalidates both caches when the indexer commits a page', async () => {

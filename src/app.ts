@@ -12,7 +12,7 @@ import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 
-import { ResponseCache } from './lib/cache.js';
+import { CACHE_TTL_MS, ResponseCache, startCachePruner } from './lib/cache.js';
 import { EventStreamHub } from './lib/stream.js';
 import type { Config } from './config.js';
 import { isConnectionError, type Db } from './db/pool.js';
@@ -29,6 +29,7 @@ import { coverRoutes } from './routes/covers.js';
 import { releaseRoutes } from './routes/releases.js';
 import { roleRoutes } from './routes/roles.js';
 import { sponsorRoutes } from './routes/sponsors.js';
+import { timelockRoutes } from './routes/timelock.js';
 import { verifierRoutes } from './routes/verifiers.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import type { VerifierStatsReader } from './stellar/contract.js';
@@ -123,13 +124,21 @@ export async function buildApp(
         : randomUUID();
     },
     requestIdHeader: false,
+    // Without this, `req.ip` behind a proxy is the proxy's address and every visitor shares one
+    // per-client limit. Only listed proxies are believed, so clients cannot spoof their address.
+    trustProxy: config.TRUST_PROXY || false,
   });
   app.decorate('db', db);
   app.decorate('config', config);
-  app.decorate('cache', new ResponseCache());
+  app.decorate('cache', new ResponseCache(CACHE_TTL_MS, config.CACHE_MAX_ENTRIES));
+  const cachePruner = startCachePruner(app.cache);
+  app.addHook('onClose', async () => clearInterval(cachePruner));
   app.decorate('storage', createStorage(config));
   app.decorate('verifierStats', services.verifierStats ?? null);
-  app.decorate('streams', new EventStreamHub(config.STREAM_MAX_CLIENTS));
+  app.decorate(
+    'streams',
+    new EventStreamHub(config.STREAM_MAX_CLIENTS, config.STREAM_MAX_PER_CLIENT),
+  );
   // Routes validate input with zod. The JSON schemas on routes exist for the OpenAPI document
   // and response serialization, so Fastify must not validate with them as well.
   app.setValidatorCompiler(() => () => true);
@@ -306,6 +315,7 @@ export async function buildApp(
   await app.register(coverRoutes);
   await app.register(releaseRoutes);
   await app.register(roleRoutes);
+  await app.register(timelockRoutes);
   await app.register(verifierRoutes);
   await app.register(donorRoutes);
   await app.register(receiptRoutes);

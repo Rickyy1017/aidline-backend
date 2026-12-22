@@ -71,6 +71,8 @@ export function formatSse(ev: StreamEvent): string {
 /** A connected client. `deliver` receives only items that match its campaign filter. */
 export interface Subscriber {
   campaignId: string | null;
+  /** The client's IP address. Streams are counted per address. */
+  client: string;
   deliver(ev: StreamEvent): void;
   close(): void;
 }
@@ -82,7 +84,10 @@ export interface Subscriber {
 export class EventStreamHub {
   private readonly subscribers = new Set<Subscriber>();
 
-  constructor(private readonly maxStreams: number) {}
+  constructor(
+    private readonly maxStreams: number,
+    private readonly maxPerClient: number,
+  ) {}
 
   get size(): number {
     return this.subscribers.size;
@@ -90,6 +95,13 @@ export class EventStreamHub {
 
   isFull(): boolean {
     return this.subscribers.size >= this.maxStreams;
+  }
+
+  /** #239: true when this client already holds its share, so it cannot take every slot. */
+  isClientFull(client: string): boolean {
+    let open = 0;
+    for (const sub of this.subscribers) if (sub.client === client) open += 1;
+    return open >= this.maxPerClient;
   }
 
   add(sub: Subscriber): void {
