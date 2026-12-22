@@ -480,6 +480,24 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
         [ev.pledgeId.toString(), ev.amount.toString()],
       );
       return;
+    case 'pledge_cancelled':
+      await client.query(
+        `INSERT INTO pledge_events (event_id,event_type,pledge_id,campaign_id,donor,ledger,tx_hash,created_at) VALUES ($1,'cancelled',$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+        [
+          ev.eventId,
+          ev.pledgeId.toString(),
+          ev.campaignId.toString(),
+          ev.donor,
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      await client.query(
+        `UPDATE pledges SET status='cancelled',updated_at=now() WHERE pledge_id=$1`,
+        [ev.pledgeId.toString()],
+      );
+      return;
     case 'pledge_skipped':
       await client.query(
         `INSERT INTO pledge_events (event_id,event_type,pledge_id,campaign_id,donor,reason,ledger,tx_hash,created_at) VALUES ($1,'skipped',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
