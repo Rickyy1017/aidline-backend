@@ -53,6 +53,9 @@ export type AidlineEvent = EventBase &
     | { type: 'sponsor_pool_returned'; campaignId: bigint; sponsor: string; amount: bigint }
     | { type: 'admin_added'; admin: string }
     | { type: 'admin_removed'; admin: string }
+    | { type: 'role_granted'; account: string; role: string }
+    | { type: 'role_revoked'; account: string; role: string }
+    | { type: 'slasher_changed'; old: string; new: string }
     | { type: 'token_allowlist_updated'; token: string; allowed: boolean }
     | { type: 'contract_paused' }
     | { type: 'contract_unpaused' }
@@ -180,6 +183,27 @@ export function decodeEvent(ev: rpc.Api.EventResponse): AidlineEvent | null {
     case 'admin_removed':
     case 'admin_remove':
       return { ...base, type: 'admin_removed', admin: String(topics[1] ?? data.admin) };
+    case 'role_grnt':
+      return {
+        ...base,
+        type: 'role_granted',
+        account: String(topics[1]),
+        role: roleName(topics[2]),
+      };
+    case 'role_rvk':
+      return {
+        ...base,
+        type: 'role_revoked',
+        account: String(topics[1]),
+        role: roleName(topics[2]),
+      };
+    case 'slasher':
+      return {
+        ...base,
+        type: 'slasher_changed',
+        old: String(topics[1]),
+        new: String(topics[2]),
+      };
     case 'tok_allow': {
       const allowed = scValToNative(ev.value);
       if (typeof allowed !== 'boolean') {
@@ -524,4 +548,20 @@ function asEventArray(data: unknown, value: rpc.Api.EventResponse['value']): unk
   if (Array.isArray(data)) return data;
   const native = scValToNative(value);
   return Array.isArray(native) ? native : [];
+}
+
+/** The contract's `Role` enum is a unit-variant enum, encoded as a `u32`
+ * discriminant (Admin=0, VerifierManager=1, Slasher=2). A topic value may
+ * arrive as that number, or defensively as a single-key object. */
+const ROLE_NAMES: Record<number, string> = { 0: 'Admin', 1: 'VerifierManager', 2: 'Slasher' };
+
+function roleName(value: unknown): string {
+  if (typeof value === 'number' && Number.isInteger(value)) {
+    return ROLE_NAMES[value] ?? `Role(${value})`;
+  }
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 1) return keys[0];
+  }
+  throw new TypeError(`cannot decode role: ${JSON.stringify(value)}`);
 }

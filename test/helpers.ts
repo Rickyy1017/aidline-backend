@@ -40,7 +40,8 @@ export async function resetDb(db: Db) {
   await db.query(`TRUNCATE pending_campaign_events, campaign_refresh_queue, contract_tokens, contract_state, donations, refunds, milestone_releases, proofs, campaign_metadata_history, deadline_extensions, campaigns,
     campaign_metadata, verifiers, indexer_state, indexed_events, admin_changes, daily_stats_snapshots,
     webhook_deliveries, webhook_subscriptions, gdacs_alerts, used_nonces,
-    milestone_challenge_state, milestone_approvals, milestone_rejections, milestone_claims, milestone_payments CASCADE`);
+    milestone_challenge_state, milestone_approvals, milestone_rejections, milestone_claims, milestone_payments,
+    role_history, role_holders CASCADE`);
 }
 
 export const account = () => Keypair.random().publicKey();
