@@ -670,5 +670,45 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
         ],
       );
       return;
+    // #213: the queue event fills in the eta and never touches the status, so replaying it after
+    // the action was cancelled or executed cannot reopen the action.
+    case 'timelock_queued':
+      await client.query(
+        `INSERT INTO timelock_actions
+           (contract_id, action_id, status, eta, queued_at, queued_ledger, queued_tx_hash)
+         VALUES ($1, $2, 'queued', to_timestamp($3), $4, $5, $6)
+         ON CONFLICT (contract_id, action_id) DO UPDATE
+         SET eta = EXCLUDED.eta, queued_at = EXCLUDED.queued_at,
+             queued_ledger = EXCLUDED.queued_ledger, queued_tx_hash = EXCLUDED.queued_tx_hash`,
+        [
+          ev.contractId,
+          ev.actionId.toString(),
+          ev.eta.toString(),
+          ev.closedAt,
+          ev.ledger,
+          ev.txHash,
+        ],
+      );
+      return;
+    case 'timelock_cancelled':
+    case 'timelock_executed':
+      await client.query(
+        `INSERT INTO timelock_actions
+           (contract_id, action_id, status, resolved_at, resolved_ledger, resolved_tx_hash)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (contract_id, action_id) DO UPDATE
+         SET status = EXCLUDED.status, resolved_at = EXCLUDED.resolved_at,
+             resolved_ledger = EXCLUDED.resolved_ledger,
+             resolved_tx_hash = EXCLUDED.resolved_tx_hash`,
+        [
+          ev.contractId,
+          ev.actionId.toString(),
+          ev.type === 'timelock_cancelled' ? 'cancelled' : 'executed',
+          ev.closedAt,
+          ev.ledger,
+          ev.txHash,
+        ],
+      );
+      return;
   }
 }

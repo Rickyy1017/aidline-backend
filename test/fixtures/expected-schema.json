@@ -309,6 +309,18 @@
     "sponsor": "text",
     "amount": "numeric"
   },
+  "timelock_actions": {
+    "contract_id": "text",
+    "action_id": "bigint",
+    "status": "text",
+    "eta": "timestamp with time zone",
+    "queued_at": "timestamp with time zone",
+    "queued_ledger": "integer",
+    "queued_tx_hash": "text",
+    "resolved_at": "timestamp with time zone",
+    "resolved_ledger": "integer",
+    "resolved_tx_hash": "text"
+  },
   "used_nonces": {
     "key": "text",
     "expires_at": "timestamp with time zone"

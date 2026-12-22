@@ -109,6 +109,9 @@ export type AidlineEvent = EventBase &
       }
     | { type: 'claimed'; campaignId: bigint; amount: bigint }
     | { type: 'paid'; campaignId: bigint; recipient: string; amount: bigint }
+    | { type: 'timelock_queued'; actionId: bigint; eta: bigint }
+    | { type: 'timelock_cancelled'; actionId: bigint }
+    | { type: 'timelock_executed'; actionId: bigint }
   );
 
 /**
@@ -539,6 +542,17 @@ export function decodeEvent(ev: rpc.Api.EventResponse): AidlineEvent | null {
         recipient: String(topics[2]),
         amount: BigInt(scValToNative(ev.value) as bigint),
       };
+    case 'tl_queue': {
+      const eta = scValToNative(ev.value);
+      if (typeof eta !== 'bigint') {
+        throw new TypeError('tl_queue event must contain a u64 eta');
+      }
+      return { ...base, type: 'timelock_queued', actionId: BigInt(topics[1]), eta };
+    }
+    case 'tl_cancel':
+      return { ...base, type: 'timelock_cancelled', actionId: BigInt(topics[1]) };
+    case 'tl_exec':
+      return { ...base, type: 'timelock_executed', actionId: BigInt(topics[1]) };
     default:
       return null;
   }

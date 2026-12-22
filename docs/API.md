@@ -79,6 +79,30 @@ The contract admins the indexer has seen, as `admins` (current addresses), and `
 
 Who currently holds each contract role, from the indexed role grants, revocations and slasher changes. Returns `role_holders` (each with `account` and `role`, one of `Admin`, `VerifierManager` or `Slasher`) and `slasher`, the current holder of the `Slasher` role or `null`.
 
+### `GET /timelock`
+
+Sensitive admin actions going through the contract's time lock, newest first, so a change is visible before it takes effect. Paginated with `limit` and `offset`. Pass `status=queued`, `status=cancelled` or `status=executed` for one state only.
+
+```json
+{
+  "items": [
+    {
+      "actionId": "3",
+      "contractId": "C...",
+      "status": "queued",
+      "eta": "2026-12-24T10:00:00.000Z",
+      "queuedAt": "2026-12-22T10:00:00.000Z",
+      "queuedTxHash": "...",
+      "resolvedAt": null,
+      "resolvedTxHash": null
+    }
+  ],
+  "total": 1
+}
+```
+
+`eta` is the earliest time anyone may execute the action. `resolvedAt` and `resolvedTxHash` describe the cancellation or execution. `eta` and the `queued` fields are `null` when the action was queued before the indexed history starts. The contract emits no event when a queued action passes its execution window, so an expired action stays `queued`.
+
 ### `GET /config`
 
 Network details and indexed contract status: `network`, `networkPassphrase`, `rpcUrl`, `contractId`, `tokenId`, `paused`, `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury`. `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury` are `null` until their corresponding events have been indexed.

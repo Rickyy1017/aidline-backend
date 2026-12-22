@@ -29,6 +29,7 @@ import { coverRoutes } from './routes/covers.js';
 import { releaseRoutes } from './routes/releases.js';
 import { roleRoutes } from './routes/roles.js';
 import { sponsorRoutes } from './routes/sponsors.js';
+import { timelockRoutes } from './routes/timelock.js';
 import { verifierRoutes } from './routes/verifiers.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import type { VerifierStatsReader } from './stellar/contract.js';
@@ -314,6 +315,7 @@ export async function buildApp(
   await app.register(coverRoutes);
   await app.register(releaseRoutes);
   await app.register(roleRoutes);
+  await app.register(timelockRoutes);
   await app.register(verifierRoutes);
   await app.register(donorRoutes);
   await app.register(receiptRoutes);

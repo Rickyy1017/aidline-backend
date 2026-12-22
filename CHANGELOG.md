@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `GET /timelock`, the queued, cancelled and executed admin actions with their `eta`, indexed from `tl_queue`, `tl_cancel` and `tl_exec` (#213)
 - `GET /campaigns/:id/releases`, the paged payout history of one campaign with proof, newest first (#141)
 - Error bodies include `requestId`, the same value as the `X-Request-Id` header, so a failed request can be traced from the body (#140)
 - `GET /campaigns/:id/refunds`, newest first (#1, @RaymondAbiola)

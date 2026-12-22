@@ -41,7 +41,7 @@ export async function resetDb(db: Db) {
     campaign_metadata, verifiers, indexer_state, indexed_events, admin_changes, daily_stats_snapshots,
     webhook_deliveries, webhook_subscriptions, gdacs_alerts, used_nonces,
     milestone_challenge_state, milestone_approvals, milestone_rejections, milestone_claims, milestone_payments,
-    role_history, role_holders CASCADE`);
+    role_history, role_holders, timelock_actions CASCADE`);
 }
 
 export const account = () => Keypair.random().publicKey();
@@ -264,4 +264,7 @@ export const events = {
     rawEvent([sym('claimed'), u64(id)], nativeToScVal(amount, { type: 'i128' })),
   paid: (id: bigint, recipient: string, amount: bigint) =>
     rawEvent([sym('paid'), u64(id), addr(recipient)], nativeToScVal(amount, { type: 'i128' })),
+  actionQueued: (id: bigint, eta: bigint) => rawEvent([sym('tl_queue'), u64(id)], u64(eta)),
+  actionCancelled: (id: bigint) => rawEvent([sym('tl_cancel'), u64(id)], xdr.ScVal.scvVoid()),
+  actionExecuted: (id: bigint) => rawEvent([sym('tl_exec'), u64(id)], xdr.ScVal.scvVoid()),
 };
