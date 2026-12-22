@@ -75,6 +75,10 @@ Default Node.js process metrics (`process_*`, `nodejs_*`) are included. Scrapes 
 
 The contract admins the indexer has seen, as `admins` (current addresses), and `changes` (every recorded addition or removal with its ledger and transaction, oldest first).
 
+### `GET /roles`
+
+Who currently holds each contract role, from the indexed role grants, revocations and slasher changes. Returns `role_holders` (each with `account` and `role`, one of `Admin`, `VerifierManager` or `Slasher`) and `slasher`, the current holder of the `Slasher` role or `null`.
+
 ### `GET /config`
 
 Network details and indexed contract status: `network`, `networkPassphrase`, `rpcUrl`, `contractId`, `tokenId`, `paused`, `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury`. `wasmHash`, `schemaVersion`, `platformFeeBps` and `treasury` are `null` until their corresponding events have been indexed.

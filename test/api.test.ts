@@ -1,4 +1,3 @@
-    await indexCampaign(withoutProof, [
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 

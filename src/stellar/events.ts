@@ -560,8 +560,8 @@ function roleName(value: unknown): string {
     return ROLE_NAMES[value] ?? `Role(${value})`;
   }
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    const keys = Object.keys(value);
-    if (keys.length === 1) return keys[0];
+    const [name, ...others] = Object.keys(value);
+    if (name !== undefined && others.length === 0) return name;
   }
   throw new TypeError(`cannot decode role: ${JSON.stringify(value)}`);
 }

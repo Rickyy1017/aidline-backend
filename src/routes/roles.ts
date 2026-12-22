@@ -27,7 +27,8 @@ export async function roleRoutes(app: FastifyInstance) {
           },
           slasher: {
             type: ['string', 'null'],
-            description: 'The account currently authorized to slash verifier bonds, or null if none is set.',
+            description:
+              'The account currently authorized to slash verifier bonds, or null if none is set.',
           },
         },
         required: ['role_holders', 'slasher'],
@@ -35,7 +36,7 @@ export async function roleRoutes(app: FastifyInstance) {
     },
   });
 
-  app.get('/roles', rolesDocs, async (req) => {
+  app.get('/roles', rolesDocs, async () => {
     const { rows } = await app.db.query<{ account: string; role: string }>(
       `SELECT account, role FROM role_holders ORDER BY role, account`,
     );

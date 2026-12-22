@@ -333,14 +333,7 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
       await client.query(
         `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
          VALUES ($1,$2,$3,'Slasher','granted',$4,$5,$6) ON CONFLICT DO NOTHING`,
-        [
-          `${ev.eventId}-new`,
-          ev.contractId,
-          ev.new,
-          ev.ledger,
-          ev.txHash,
-          ev.closedAt,
-        ],
+        [`${ev.eventId}-new`, ev.contractId, ev.new, ev.ledger, ev.txHash, ev.closedAt],
       );
       await client.query(
         `DELETE FROM role_holders WHERE contract_id = $1 AND account = $2 AND role = 'Slasher'`,
