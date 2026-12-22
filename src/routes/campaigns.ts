@@ -105,6 +105,7 @@ const STATUS_SQL = `CASE WHEN c.status = 'active' AND c.deadline < now() THEN 'e
 
 const CAMPAIGN_COLUMNS = `
   c.id, c.kind, ${STATUS_SQL} AS status, c.creator, c.beneficiary, c.verifier,
+  v.org_name AS "verifierName",
   c.goal, c.raised, c.released, COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
   c.milestones, c.milestones_released AS "milestonesReleased",
   c.min_donation AS "minDonation", c.deadline, c.metadata_uri AS "metadataUri",
@@ -192,6 +193,7 @@ const campaignSchema = {
       description: 'Split campaign beneficiaries and their shares in stroops',
     },
     verifier: { type: 'string' },
+    verifierName: nullableString,
     goal: amount,
     raised: amount,
     released: amount,
@@ -534,6 +536,7 @@ export async function campaignRoutes(app: FastifyInstance) {
         `SELECT ${CAMPAIGN_COLUMNS}, count(*) OVER()::int AS total
        FROM campaigns c
        LEFT JOIN campaign_metadata m ON m.id = c.metadata_id
+       LEFT JOIN verifiers v ON v.address = c.verifier
        ${DONOR_COUNTS_JOIN}
        ${REFUND_COUNTS_JOIN}
        ${CLAIM_TOTALS_JOIN}
@@ -558,6 +561,7 @@ export async function campaignRoutes(app: FastifyInstance) {
           type: 'object',
           properties: {
             ...campaignSchema.properties,
+            verifierActive: { type: ['boolean', 'null'] },
             metadata: {
               type: ['object', 'null'],
               properties: { ...metadataProps, description: { type: 'string' } },
@@ -577,9 +581,11 @@ export async function campaignRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const { id } = campaignIdParam.parse(req.params);
       const { rows } = await app.db.query(
-        `SELECT ${CAMPAIGN_COLUMNS}, m.description AS "metadataDescription"
+        `SELECT ${CAMPAIGN_COLUMNS}, v.active AS "verifierActive",
+                m.description AS "metadataDescription"
        FROM campaigns c
        LEFT JOIN campaign_metadata m ON m.id = c.metadata_id
+       LEFT JOIN verifiers v ON v.address = c.verifier
        ${DONOR_COUNTS_JOIN}
        ${REFUND_COUNTS_JOIN}
        ${CLAIM_TOTALS_JOIN}
