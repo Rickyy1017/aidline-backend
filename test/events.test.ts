@@ -50,6 +50,87 @@ describe('decodeEvent', () => {
     });
   });
 
+  it('decodes verifier profile updates', () => {
+    const v = account();
+    expect(decodeEvent(events.verifierProfileUpdated(v, 'ipfs://verifier-profile'))).toMatchObject({
+      type: 'verifier_profile_updated',
+      verifier: v,
+      profileUri: 'ipfs://verifier-profile',
+    });
+
+    const malformed = {
+      ...events.verifierProfileUpdated(v, 'ipfs://x'),
+      value: xdr.ScVal.scvU32(42),
+    };
+    expect(() => decodeEvent(malformed)).toThrow(TypeError);
+  });
+
+  it('decodes campaign metadata updates', () => {
+    expect(
+      decodeEvent(
+        events.metadataUpdated(3n, 'http://api.test/metadata/old', 'http://api.test/metadata/new'),
+      ),
+    ).toMatchObject({
+      type: 'metadata_updated',
+      campaignId: 3n,
+      oldUri: 'http://api.test/metadata/old',
+      newUri: 'http://api.test/metadata/new',
+    });
+
+    const malformed = {
+      ...events.metadataUpdated(3n, 'old', 'new'),
+      value: xdr.ScVal.scvVec([xdr.ScVal.scvU32(1)]),
+    };
+    expect(() => decodeEvent(malformed)).toThrow(TypeError);
+  });
+
+  it('decodes deadline extensions under both dl_ext and cmp_ext topics', () => {
+    expect(decodeEvent(events.deadlineExtended(5n, 1000n, 2000n, 'dl_ext'))).toMatchObject({
+      type: 'deadline_extended',
+      campaignId: 5n,
+      oldDeadline: 1000n,
+      newDeadline: 2000n,
+    });
+    expect(decodeEvent(events.deadlineExtended(5n, 2000n, 3000n, 'cmp_ext'))).toMatchObject({
+      type: 'deadline_extended',
+      campaignId: 5n,
+      oldDeadline: 2000n,
+      newDeadline: 3000n,
+    });
+
+    const malformed = {
+      ...events.deadlineExtended(5n, 1000n, 2000n),
+      value: xdr.ScVal.scvVec([xdr.ScVal.scvU32(1)]),
+    };
+    expect(() => decodeEvent(malformed)).toThrow(TypeError);
+  });
+
+  it('decodes platform fee and treasury updates', () => {
+    const treasury = account();
+    expect(decodeEvent(events.platformFeeUpdated(250))).toMatchObject({
+      type: 'platform_fee_updated',
+      feeBps: 250,
+    });
+    expect(decodeEvent(events.treasuryUpdated(treasury))).toMatchObject({
+      type: 'treasury_updated',
+      treasury,
+    });
+    expect(decodeEvent(events.treasuryUpdatedLegacy(treasury))).toMatchObject({
+      type: 'treasury_updated',
+      treasury,
+    });
+
+    const badFee = { ...events.platformFeeUpdated(10), value: xdr.ScVal.scvString('250') };
+    expect(() => decodeEvent(badFee)).toThrow(TypeError);
+
+    const badTreasury = {
+      ...events.treasuryUpdated(treasury),
+      topic: [xdr.ScVal.scvSymbol('tres_upd')],
+      value: xdr.ScVal.scvVoid(),
+    };
+    expect(() => decodeEvent(badTreasury)).toThrow(TypeError);
+  });
+
   it('decodes token allowlist and contract lifecycle events', () => {
     const token = account();
     const hash = 'a'.repeat(64);

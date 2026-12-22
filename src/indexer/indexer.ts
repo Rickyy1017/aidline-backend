@@ -275,9 +275,15 @@ export class Indexer {
       await client.query('BEGIN');
       for (let id = 1n; id <= count; id++) {
         const campaign = await this.opts.contract.getCampaign(id);
-        const beneficiaries = await this.opts.contract.getBeneficiaries?.(id) ?? [];
-        const dueDates = await this.opts.contract.getMilestoneDueDates?.(id) ?? [];
-        await upsertCampaign(client, campaign, { ledger: 0, closedAt: new Date() }, beneficiaries, dueDates);
+        const beneficiaries = (await this.opts.contract.getBeneficiaries?.(id)) ?? [];
+        const dueDates = (await this.opts.contract.getMilestoneDueDates?.(id)) ?? [];
+        await upsertCampaign(
+          client,
+          campaign,
+          { ledger: 0, closedAt: new Date() },
+          beneficiaries,
+          dueDates,
+        );
       }
       await client.query(
         `INSERT INTO indexer_state (id,cursor,last_ledger,updated_at) VALUES (1,NULL,NULL,now()) ON CONFLICT (id) DO UPDATE SET cursor=NULL, updated_at=now()`,
@@ -347,15 +353,21 @@ export class Indexer {
           continue;
         }
 
-        const beneficiaries = await contract.getBeneficiaries?.(id) ?? [];
-        const dueDates = await contract.getMilestoneDueDates?.(id) ?? [];
+        const beneficiaries = (await contract.getBeneficiaries?.(id)) ?? [];
+        const dueDates = (await contract.getMilestoneDueDates?.(id)) ?? [];
         // upsertCampaign uses the seenAt.ledger and seenAt.closedAt only for
         // created_ledger / created_at, which are already set. We pass the
         // recovery ledger so the timestamps remain plausible.
-        await upsertCampaign(client, chainCampaign, {
-          ledger: oldestLedger,
-          closedAt: new Date(),
-        }, beneficiaries, dueDates);
+        await upsertCampaign(
+          client,
+          chainCampaign,
+          {
+            ledger: oldestLedger,
+            closedAt: new Date(),
+          },
+          beneficiaries,
+          dueDates,
+        );
       }
 
       // Step 3: Reset the cursor to the oldest available ledger.
@@ -423,7 +435,13 @@ export class Indexer {
       const client = await this.opts.db.connect();
       try {
         await client.query('BEGIN');
-        await upsertCampaign(client, campaign.campaign, { ledger: 0, closedAt: new Date() }, campaign.beneficiaries, campaign.dueDates);
+        await upsertCampaign(
+          client,
+          campaign.campaign,
+          { ledger: 0, closedAt: new Date() },
+          campaign.beneficiaries,
+          campaign.dueDates,
+        );
         const pending = await client.query<{ payload: AidlineEvent }>(
           'SELECT payload FROM pending_campaign_events WHERE campaign_id = $1 ORDER BY created_at, event_id',
           [row.campaign_id],
@@ -441,6 +459,10 @@ export class Indexer {
               ev.minDonation === undefined || ev.minDonation === null
                 ? null
                 : BigInt(ev.minDonation);
+          }
+          if (ev.type === 'deadline_extended') {
+            ev.oldDeadline = BigInt(ev.oldDeadline);
+            ev.newDeadline = BigInt(ev.newDeadline);
           }
           if ('campaignId' in ev && ev.type === 'milestone_released') ev.amount = BigInt(ev.amount);
           if (ev.type === 'milestone_released') ev.fee = BigInt(ev.fee ?? 0n);
@@ -475,8 +497,8 @@ export class Indexer {
           try {
             const campaign = await this.opts.contract.getCampaign(id);
             if (KNOWN_STATUSES.includes(campaign.status)) {
-              const beneficiaries = await this.opts.contract.getBeneficiaries?.(id) ?? [];
-              const dueDates = await this.opts.contract.getMilestoneDueDates?.(id) ?? [];
+              const beneficiaries = (await this.opts.contract.getBeneficiaries?.(id)) ?? [];
+              const dueDates = (await this.opts.contract.getMilestoneDueDates?.(id)) ?? [];
               results.set(id, { campaign, beneficiaries, dueDates });
             } else if (!this.warnedCampaigns.has(id.toString())) {
               this.opts.log.warn(

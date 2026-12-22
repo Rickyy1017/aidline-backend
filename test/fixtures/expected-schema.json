@@ -21,6 +21,17 @@
     "search_vector": "tsvector",
     "alert_id": "text"
   },
+  "campaign_metadata_history": {
+    "event_id": "text",
+    "campaign_id": "bigint",
+    "old_uri": "text",
+    "new_uri": "text",
+    "old_metadata_id": "uuid",
+    "new_metadata_id": "uuid",
+    "ledger": "integer",
+    "tx_hash": "text",
+    "created_at": "timestamp with time zone"
+  },
   "campaign_refresh_queue": {
     "campaign_id": "bigint",
     "last_error_at": "timestamp with time zone",
@@ -32,7 +43,9 @@
     "paused": "boolean",
     "wasm_hash": "text",
     "schema_version": "integer",
-    "updated_at": "timestamp with time zone"
+    "updated_at": "timestamp with time zone",
+    "platform_fee_bps": "integer",
+    "treasury": "text"
   },
   "contract_tokens": {
     "contract_id": "text",
@@ -63,7 +76,10 @@
     "created_event_id": "text",
     "cancelled_ledger": "integer",
     "cancelled_tx_hash": "text",
-    "cancelled_at": "timestamp with time zone"
+    "cancelled_at": "timestamp with time zone",
+    "beneficiaries": "jsonb",
+    "milestone_due_dates": "jsonb",
+    "metadata_updated_at": "timestamp with time zone"
   },
   "daily_stats_snapshots": {
     "snapshot_date": "date",
@@ -77,6 +93,15 @@
     "milestones_verified": "integer",
     "total_pledged": "numeric",
     "total_matched": "numeric",
+    "created_at": "timestamp with time zone"
+  },
+  "deadline_extensions": {
+    "event_id": "text",
+    "campaign_id": "bigint",
+    "old_deadline": "timestamp with time zone",
+    "new_deadline": "timestamp with time zone",
+    "ledger": "integer",
+    "tx_hash": "text",
     "created_at": "timestamp with time zone"
   },
   "donations": {
@@ -126,6 +151,53 @@
     "last_ledger": "integer",
     "latest_ledger": "integer",
     "updated_at": "timestamp with time zone"
+  },
+  "milestone_approvals": {
+    "event_id": "text",
+    "campaign_id": "bigint",
+    "milestone_index": "integer",
+    "verifier": "text",
+    "approvals_count": "integer",
+    "threshold": "integer",
+    "ledger": "integer",
+    "tx_hash": "text",
+    "created_at": "timestamp with time zone"
+  },
+  "milestone_challenge_state": {
+    "campaign_id": "bigint",
+    "milestone_index": "integer",
+    "state": "text",
+    "ready_at": "timestamp with time zone",
+    "blocked_by": "text",
+    "updated_at": "timestamp with time zone"
+  },
+  "milestone_claims": {
+    "event_id": "text",
+    "campaign_id": "bigint",
+    "amount": "numeric",
+    "ledger": "integer",
+    "tx_hash": "text",
+    "created_at": "timestamp with time zone"
+  },
+  "milestone_payments": {
+    "event_id": "text",
+    "campaign_id": "bigint",
+    "recipient": "text",
+    "amount": "numeric",
+    "ledger": "integer",
+    "tx_hash": "text",
+    "created_at": "timestamp with time zone"
+  },
+  "milestone_rejections": {
+    "event_id": "text",
+    "campaign_id": "bigint",
+    "milestone_index": "integer",
+    "verifier": "text",
+    "reason": "integer",
+    "details_uri": "text",
+    "ledger": "integer",
+    "tx_hash": "text",
+    "created_at": "timestamp with time zone"
   },
   "milestone_releases": {
     "event_id": "text",
@@ -255,7 +327,8 @@
     "updated_at": "timestamp with time zone",
     "bond_amount": "numeric",
     "ever_slashed": "boolean",
-    "deregistered_at": "timestamp with time zone"
+    "deregistered_at": "timestamp with time zone",
+    "profile_uri": "text"
   },
   "webhook_deliveries": {
     "id": "uuid",

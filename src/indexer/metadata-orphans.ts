@@ -26,6 +26,10 @@ export async function listOrphanMetadata(
      FROM campaign_metadata m
      WHERE m.created_at < $1
        AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.metadata_id = m.id)
+       AND NOT EXISTS (
+         SELECT 1 FROM campaign_metadata_history h
+         WHERE h.old_metadata_id = m.id OR h.new_metadata_id = m.id
+       )
      ORDER BY m.created_at ASC, m.id ASC`,
     [cutoff],
   );
@@ -39,7 +43,11 @@ export async function deleteOrphanMetadata(db: Db, options: OrphanOptions = {}):
   const { rowCount } = await db.query(
     `DELETE FROM campaign_metadata m
      WHERE m.created_at < $1
-       AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.metadata_id = m.id)`,
+       AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.metadata_id = m.id)
+       AND NOT EXISTS (
+         SELECT 1 FROM campaign_metadata_history h
+         WHERE h.old_metadata_id = m.id OR h.new_metadata_id = m.id
+       )`,
     [cutoff],
   );
   return rowCount ?? 0;

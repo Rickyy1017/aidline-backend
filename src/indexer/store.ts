@@ -5,6 +5,15 @@ import type { ChainCampaign, CampaignBeneficiary } from '../stellar/contract.js'
 import type { AidlineEvent } from '../stellar/events.js';
 import { enqueueCampaignWebhook, enqueueReleaseWebhook } from '../webhooks/deliveries.js';
 
+async function resolveMetadataId(client: PoolClient, uri: string): Promise<string | null> {
+  const metadataId = metadataIdFromUri(uri);
+  // Only link metadata we actually have, so a foreign URI never breaks the FK.
+  const { rowCount } = metadataId
+    ? await client.query('SELECT 1 FROM campaign_metadata WHERE id = $1', [metadataId])
+    : { rowCount: 0 };
+  return rowCount ? metadataId : null;
+}
+
 export async function upsertCampaign(
   client: PoolClient,
   c: ChainCampaign,
@@ -12,11 +21,7 @@ export async function upsertCampaign(
   beneficiaries: CampaignBeneficiary[] = [],
   dueDates: (bigint | null)[] = [],
 ): Promise<void> {
-  const metadataId = metadataIdFromUri(c.metadataUri);
-  // Only link metadata we actually have, so a foreign URI never breaks the FK.
-  const { rowCount } = metadataId
-    ? await client.query('SELECT 1 FROM campaign_metadata WHERE id = $1', [metadataId])
-    : { rowCount: 0 };
+  const metadataId = await resolveMetadataId(client, c.metadataUri);
 
   await client.query(
     `INSERT INTO campaigns (id, creator, beneficiary, verifier, kind, metadata_uri, metadata_id,
@@ -25,8 +30,13 @@ export async function upsertCampaign(
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10), $11, $12, $13, $14, $15, $16, $17, $18, $19)
       ON CONFLICT (id) DO UPDATE SET
         verifier = EXCLUDED.verifier,
-        metadata_id = COALESCE(campaigns.metadata_id, EXCLUDED.metadata_id),
+        metadata_uri = EXCLUDED.metadata_uri,
+        metadata_id = CASE
+          WHEN EXCLUDED.metadata_uri IS DISTINCT FROM campaigns.metadata_uri THEN EXCLUDED.metadata_id
+          ELSE COALESCE(EXCLUDED.metadata_id, campaigns.metadata_id)
+        END,
         min_donation = COALESCE(EXCLUDED.min_donation, campaigns.min_donation),
+        deadline = EXCLUDED.deadline,
         milestones_released = EXCLUDED.milestones_released,
         raised = EXCLUDED.raised,
         released = EXCLUDED.released,
@@ -41,7 +51,7 @@ export async function upsertCampaign(
       c.verifier,
       c.kind,
       c.metadataUri,
-      rowCount ? metadataId : null,
+      metadataId,
       c.goal.toString(),
       c.minDonation?.toString() ?? null,
       c.deadline.toString(),
@@ -52,7 +62,9 @@ export async function upsertCampaign(
       c.status,
       seenAt.ledger,
       seenAt.closedAt,
-      JSON.stringify(beneficiaries.map((b) => ({ beneficiary: b.beneficiary, share: b.share.toString() }))),
+      JSON.stringify(
+        beneficiaries.map((b) => ({ beneficiary: b.beneficiary, share: b.share.toString() })),
+      ),
       JSON.stringify(dueDates.map((d) => (d === null ? null : d.toString()))),
     ],
   );
@@ -115,6 +127,24 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
          ON CONFLICT (contract_id) DO UPDATE
          SET schema_version = EXCLUDED.schema_version, updated_at = EXCLUDED.updated_at`,
         [ev.contractId, ev.toVersion, ev.closedAt],
+      );
+      return;
+    case 'platform_fee_updated':
+      await client.query(
+        `INSERT INTO contract_state (contract_id, platform_fee_bps, updated_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (contract_id) DO UPDATE
+         SET platform_fee_bps = EXCLUDED.platform_fee_bps, updated_at = EXCLUDED.updated_at`,
+        [ev.contractId, ev.feeBps, ev.closedAt],
+      );
+      return;
+    case 'treasury_updated':
+      await client.query(
+        `INSERT INTO contract_state (contract_id, treasury, updated_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (contract_id) DO UPDATE
+         SET treasury = EXCLUDED.treasury, updated_at = EXCLUDED.updated_at`,
+        [ev.contractId, ev.treasury, ev.closedAt],
       );
       return;
     case 'sponsor_pool_deposited':
@@ -262,11 +292,136 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
       );
       return;
 
+    case 'role_granted':
+    case 'role_revoked':
+      await client.query(
+        `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        [
+          ev.eventId,
+          ev.contractId,
+          ev.account,
+          ev.role,
+          ev.type === 'role_granted' ? 'granted' : 'revoked',
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      if (ev.type === 'role_granted') {
+        await client.query(
+          `INSERT INTO role_holders (contract_id, account, role, updated_at)
+           VALUES ($1,$2,$3,$4) ON CONFLICT (contract_id, account, role) DO UPDATE
+           SET updated_at = EXCLUDED.updated_at`,
+          [ev.contractId, ev.account, ev.role, ev.closedAt],
+        );
+      } else {
+        await client.query(
+          `DELETE FROM role_holders WHERE contract_id = $1 AND account = $2 AND role = $3`,
+          [ev.contractId, ev.account, ev.role],
+        );
+      }
+      return;
+
+    case 'slasher_changed': {
+      // A slasher change revokes the old slasher and grants the role to the new one.
+      await client.query(
+        `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
+         VALUES ($1,$2,$3,'Slasher','revoked',$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [ev.eventId, ev.contractId, ev.old, ev.ledger, ev.txHash, ev.closedAt],
+      );
+      await client.query(
+        `INSERT INTO role_history (event_id, contract_id, account, role, action, ledger, tx_hash, created_at)
+         VALUES ($1,$2,$3,'Slasher','granted',$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [
+          `${ev.eventId}-new`,
+          ev.contractId,
+          ev.new,
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      await client.query(
+        `DELETE FROM role_holders WHERE contract_id = $1 AND account = $2 AND role = 'Slasher'`,
+        [ev.contractId, ev.old],
+      );
+      await client.query(
+        `INSERT INTO role_holders (contract_id, account, role, updated_at)
+         VALUES ($1,$2,'Slasher',$3) ON CONFLICT (contract_id, account, role) DO UPDATE
+         SET updated_at = EXCLUDED.updated_at`,
+        [ev.contractId, ev.new, ev.closedAt],
+      );
+      return;
+    }
+
     case 'verifier_updated':
       await client.query(
         `INSERT INTO verifiers (address, active) VALUES ($1, $2)
          ON CONFLICT (address) DO UPDATE SET active = EXCLUDED.active, updated_at = now()`,
         [ev.verifier, ev.active],
+      );
+      return;
+
+    case 'verifier_profile_updated':
+      await client.query(
+        `INSERT INTO verifiers (address, profile_uri) VALUES ($1, $2)
+         ON CONFLICT (address) DO UPDATE SET profile_uri = EXCLUDED.profile_uri, updated_at = now()`,
+        [ev.verifier, ev.profileUri],
+      );
+      return;
+
+    case 'metadata_updated': {
+      const [oldMetadataId, newMetadataId] = await Promise.all([
+        resolveMetadataId(client, ev.oldUri),
+        resolveMetadataId(client, ev.newUri),
+      ]);
+      await client.query(
+        `INSERT INTO campaign_metadata_history
+           (event_id, campaign_id, old_uri, new_uri, old_metadata_id, new_metadata_id, ledger, tx_hash, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+        [
+          ev.eventId,
+          ev.campaignId.toString(),
+          ev.oldUri,
+          ev.newUri,
+          oldMetadataId,
+          newMetadataId,
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      await client.query(
+        `UPDATE campaigns
+         SET metadata_uri = $2,
+             metadata_id = $3,
+             metadata_updated_at = $4,
+             updated_at = now()
+         WHERE id = $1`,
+        [ev.campaignId.toString(), ev.newUri, newMetadataId, ev.closedAt],
+      );
+      return;
+    }
+
+    case 'deadline_extended':
+      await client.query(
+        `INSERT INTO deadline_extensions
+           (event_id, campaign_id, old_deadline, new_deadline, ledger, tx_hash, created_at)
+         VALUES ($1, $2, to_timestamp($3), to_timestamp($4), $5, $6, $7) ON CONFLICT DO NOTHING`,
+        [
+          ev.eventId,
+          ev.campaignId.toString(),
+          ev.oldDeadline.toString(),
+          ev.newDeadline.toString(),
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      await client.query(
+        `UPDATE campaigns SET deadline = to_timestamp($2), updated_at = now() WHERE id = $1`,
+        [ev.campaignId.toString(), ev.newDeadline.toString()],
       );
       return;
 
@@ -455,7 +610,7 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
         `INSERT INTO milestone_challenge_state (campaign_id, milestone_index, state, ready_at, blocked_by, updated_at)
          VALUES ($1,$2,'finalized',NULL,NULL,$3)
          ON CONFLICT (campaign_id, milestone_index) DO UPDATE
-         SET state='finalized', updated_at=$3`,
+         SET state='finalized', blocked_by=NULL, updated_at=$3`,
         [ev.campaignId.toString(), ev.index, ev.closedAt],
       );
       return;
@@ -497,7 +652,14 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
       await client.query(
         `INSERT INTO milestone_claims (event_id,campaign_id,amount,ledger,tx_hash,created_at)
          VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-        [ev.eventId, ev.campaignId.toString(), ev.amount.toString(), ev.ledger, ev.txHash, ev.closedAt],
+        [
+          ev.eventId,
+          ev.campaignId.toString(),
+          ev.amount.toString(),
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
       );
       return;
     case 'paid':

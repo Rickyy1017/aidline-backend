@@ -23,7 +23,17 @@ export type AidlineEvent = EventBase &
     | { type: 'campaign_cancelled'; campaignId: bigint }
     | { type: 'refunded'; campaignId: bigint; donor: string; amount: bigint }
     | { type: 'verifier_updated'; verifier: string; active: boolean }
+    | { type: 'verifier_profile_updated'; verifier: string; profileUri: string }
     | { type: 'verifier_reassigned'; campaignId: bigint; oldVerifier: string; newVerifier: string }
+    | { type: 'metadata_updated'; campaignId: bigint; oldUri: string; newUri: string }
+    | {
+        type: 'deadline_extended';
+        campaignId: bigint;
+        oldDeadline: bigint;
+        newDeadline: bigint;
+      }
+    | { type: 'platform_fee_updated'; feeBps: number }
+    | { type: 'treasury_updated'; treasury: string }
     | {
         type: 'sponsor_pool_deposited';
         campaignId: bigint;
@@ -43,6 +53,9 @@ export type AidlineEvent = EventBase &
     | { type: 'sponsor_pool_returned'; campaignId: bigint; sponsor: string; amount: bigint }
     | { type: 'admin_added'; admin: string }
     | { type: 'admin_removed'; admin: string }
+    | { type: 'role_granted'; account: string; role: string }
+    | { type: 'role_revoked'; account: string; role: string }
+    | { type: 'slasher_changed'; old: string; new: string }
     | { type: 'token_allowlist_updated'; token: string; allowed: boolean }
     | { type: 'contract_paused' }
     | { type: 'contract_unpaused' }
@@ -170,6 +183,27 @@ export function decodeEvent(ev: rpc.Api.EventResponse): AidlineEvent | null {
     case 'admin_removed':
     case 'admin_remove':
       return { ...base, type: 'admin_removed', admin: String(topics[1] ?? data.admin) };
+    case 'role_grnt':
+      return {
+        ...base,
+        type: 'role_granted',
+        account: String(topics[1]),
+        role: roleName(topics[2]),
+      };
+    case 'role_rvk':
+      return {
+        ...base,
+        type: 'role_revoked',
+        account: String(topics[1]),
+        role: roleName(topics[2]),
+      };
+    case 'slasher':
+      return {
+        ...base,
+        type: 'slasher_changed',
+        old: String(topics[1]),
+        new: String(topics[2]),
+      };
     case 'tok_allow': {
       const allowed = scValToNative(ev.value);
       if (typeof allowed !== 'boolean') {
@@ -227,6 +261,105 @@ export function decodeEvent(ev: rpc.Api.EventResponse): AidlineEvent | null {
         verifier: String(topics[1]),
         active: Boolean(topics[0] === 'verifier' ? scValToNative(ev.value) : data.active),
       };
+    case 'vf_prof': {
+      if (typeof topics[1] !== 'string' || !topics[1]) {
+        throw new TypeError('vf_prof event must contain a verifier address topic');
+      }
+      const raw = scValToNative(ev.value);
+      const nested =
+        raw && typeof raw === 'object' ? (raw as Record<string, unknown>).profile_uri : undefined;
+      const profileUri = typeof raw === 'string' ? raw : typeof nested === 'string' ? nested : null;
+      if (profileUri === null) {
+        throw new TypeError('vf_prof event must contain a string profile_uri');
+      }
+      return {
+        ...base,
+        type: 'verifier_profile_updated',
+        verifier: topics[1],
+        profileUri,
+      };
+    }
+    case 'meta_upd': {
+      const values = Array.isArray(data)
+        ? data
+        : [(data as Record<string, unknown>).old_uri, (data as Record<string, unknown>).new_uri];
+      if (values.length < 2 || typeof values[0] !== 'string' || typeof values[1] !== 'string') {
+        throw new TypeError('meta_upd event must contain string old_uri and new_uri');
+      }
+      return {
+        ...base,
+        type: 'metadata_updated',
+        campaignId: BigInt(topics[1]),
+        oldUri: values[0],
+        newUri: values[1],
+      };
+    }
+    case 'dl_ext':
+    case 'cmp_ext': {
+      const values = Array.isArray(data)
+        ? data
+        : [
+            (data as Record<string, unknown>).old_deadline,
+            (data as Record<string, unknown>).new_deadline,
+          ];
+      if (
+        values.length < 2 ||
+        values[0] === undefined ||
+        values[0] === null ||
+        values[1] === undefined ||
+        values[1] === null
+      ) {
+        throw new TypeError(
+          `${String(topics[0])} event must contain old_deadline and new_deadline`,
+        );
+      }
+      const oldDeadline = BigInt(values[0] as bigint);
+      const newDeadline = BigInt(values[1] as bigint);
+      if (oldDeadline < 0n || newDeadline < 0n) {
+        throw new TypeError(`${String(topics[0])} deadlines must be non-negative integers`);
+      }
+      return {
+        ...base,
+        type: 'deadline_extended',
+        campaignId: BigInt(topics[1]),
+        oldDeadline,
+        newDeadline,
+      };
+    }
+    case 'fee_upd': {
+      const raw = scValToNative(ev.value);
+      const feeValue =
+        typeof raw === 'number' || typeof raw === 'bigint'
+          ? raw
+          : raw && typeof raw === 'object' && 'fee_bps' in raw
+            ? (raw as Record<string, unknown>).fee_bps
+            : null;
+      if (typeof feeValue !== 'number' && typeof feeValue !== 'bigint') {
+        throw new TypeError('fee_upd event must contain an integer fee_bps');
+      }
+      const feeBps = Number(feeValue);
+      if (!Number.isSafeInteger(feeBps) || feeBps < 0) {
+        throw new TypeError('fee_upd fee_bps must be a non-negative integer');
+      }
+      return { ...base, type: 'platform_fee_updated', feeBps };
+    }
+    case 'tres_upd': {
+      const raw = scValToNative(ev.value);
+      const nested =
+        raw && typeof raw === 'object' ? (raw as Record<string, unknown>).treasury : undefined;
+      const treasury =
+        typeof topics[1] === 'string' && topics[1]
+          ? topics[1]
+          : typeof raw === 'string' && raw
+            ? raw
+            : typeof nested === 'string' && nested
+              ? nested
+              : null;
+      if (!treasury) {
+        throw new TypeError('tres_upd event must contain a treasury address');
+      }
+      return { ...base, type: 'treasury_updated', treasury };
+    }
     case 'pledge_created':
       return {
         ...base,
@@ -415,4 +548,20 @@ function asEventArray(data: unknown, value: rpc.Api.EventResponse['value']): unk
   if (Array.isArray(data)) return data;
   const native = scValToNative(value);
   return Array.isArray(native) ? native : [];
+}
+
+/** The contract's `Role` enum is a unit-variant enum, encoded as a `u32`
+ * discriminant (Admin=0, VerifierManager=1, Slasher=2). A topic value may
+ * arrive as that number, or defensively as a single-key object. */
+const ROLE_NAMES: Record<number, string> = { 0: 'Admin', 1: 'VerifierManager', 2: 'Slasher' };
+
+function roleName(value: unknown): string {
+  if (typeof value === 'number' && Number.isInteger(value)) {
+    return ROLE_NAMES[value] ?? `Role(${value})`;
+  }
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 1) return keys[0];
+  }
+  throw new TypeError(`cannot decode role: ${JSON.stringify(value)}`);
 }

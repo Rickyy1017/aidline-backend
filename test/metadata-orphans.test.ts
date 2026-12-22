@@ -40,4 +40,29 @@ describe('metadata orphans', () => {
       '00000000-0000-0000-0000-000000000003',
     ]);
   });
+
+  it('keeps older metadata records referenced by campaign_metadata_history', async () => {
+    const oldId = '00000000-0000-0000-0000-000000000010';
+    const currentId = '00000000-0000-0000-0000-000000000011';
+    await db.query(
+      `INSERT INTO campaign_metadata (id, title, summary, description, location, created_at)
+       VALUES
+       ($1, 'Previous story', 's', 'd', 'L', now() - interval '10 days'),
+       ($2, 'Current story', 's', 'd', 'L', now() - interval '10 days')`,
+      [oldId, currentId],
+    );
+    await db.query(
+      `INSERT INTO campaigns (id, creator, beneficiary, verifier, kind, metadata_uri, metadata_id, goal, deadline, milestones, status, created_ledger, created_at)
+       VALUES (1, 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', 'GBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', 'GCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC', 'emergency', 'u2', $1, 1, now(), '{1}', 'active', 1, now())`,
+      [currentId],
+    );
+    await db.query(
+      `INSERT INTO campaign_metadata_history (event_id, campaign_id, old_uri, new_uri, old_metadata_id, new_metadata_id, ledger, tx_hash, created_at)
+       VALUES ('ev-meta-1', 1, 'u1', 'u2', $1, $2, 10, 'tx1', now())`,
+      [oldId, currentId],
+    );
+
+    expect(await listOrphanMetadata(db, { olderThanDays: 7 })).toEqual([]);
+    expect(await deleteOrphanMetadata(db, { olderThanDays: 7 })).toBe(0);
+  });
 });

@@ -27,6 +27,7 @@ import { metadataRoutes } from './routes/metadata.js';
 import { proofRoutes } from './routes/proofs.js';
 import { coverRoutes } from './routes/covers.js';
 import { releaseRoutes } from './routes/releases.js';
+import { roleRoutes } from './routes/roles.js';
 import { sponsorRoutes } from './routes/sponsors.js';
 import { verifierRoutes } from './routes/verifiers.js';
 import { webhookRoutes } from './routes/webhooks.js';
@@ -304,6 +305,7 @@ export async function buildApp(
   await app.register(proofRoutes);
   await app.register(coverRoutes);
   await app.register(releaseRoutes);
+  await app.register(roleRoutes);
   await app.register(verifierRoutes);
   await app.register(donorRoutes);
   await app.register(receiptRoutes);
