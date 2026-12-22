@@ -76,6 +76,7 @@ export type AidlineEvent = EventBase &
         pledgeId: bigint;
         reason: number;
       }
+    | { type: 'pledge_cancelled'; campaignId: bigint; donor: string; pledgeId: bigint }
     | { type: 'pledge_settlement'; campaignId: bigint; milestoneIndex: number; amount: bigint }
     | { type: 'verifier_bond_posted'; verifier: string; amount: bigint }
     | { type: 'verifier_deregistered'; verifier: string; deregisteredAt: bigint }
@@ -363,40 +364,54 @@ export function decodeEvent(ev: rpc.Api.EventResponse): AidlineEvent | null {
       }
       return { ...base, type: 'treasury_updated', treasury };
     }
-    case 'pledge_created':
+    case 'pl_creat': {
+      const values = Array.isArray(data) ? data : [];
       return {
         ...base,
         type: 'pledge_created',
         campaignId: BigInt(topics[1]),
         donor: String(topics[2]),
-        pledgeId: BigInt(data.pledge_id as bigint),
-        amount: BigInt(data.pledged_amount as bigint),
+        pledgeId: BigInt(values[0] as bigint),
+        amount: BigInt(values[1] as bigint),
       };
-    case 'pledge_pulled':
+    }
+    case 'pl_canc':
+      return {
+        ...base,
+        type: 'pledge_cancelled',
+        campaignId: BigInt(topics[1]),
+        donor: String(topics[2]),
+        pledgeId: BigInt(data as bigint),
+      };
+    case 'pl_pull': {
+      const values = Array.isArray(data) ? data : [];
       return {
         ...base,
         type: 'pledge_pulled',
         campaignId: BigInt(topics[1]),
         donor: String(topics[2]),
-        pledgeId: BigInt(data.pledge_id as bigint),
-        amount: BigInt(data.pulled_amount as bigint),
+        pledgeId: BigInt(values[0] as bigint),
+        amount: BigInt(values[1] as bigint),
       };
-    case 'pledge_skipped':
+    }
+    case 'pl_skip': {
+      const values = Array.isArray(data) ? data : [];
       return {
         ...base,
         type: 'pledge_skipped',
         campaignId: BigInt(topics[1]),
         donor: String(topics[2]),
-        pledgeId: BigInt(data.pledge_id as bigint),
-        reason: Number(data.reason),
+        pledgeId: BigInt(values[0] as bigint),
+        reason: Number(values[1]),
       };
-    case 'pledge_settlement':
+    }
+    case 'pl_settl':
       return {
         ...base,
         type: 'pledge_settlement',
         campaignId: BigInt(topics[1]),
-        milestoneIndex: Number(data.milestone_index),
-        amount: BigInt(data.total_pledged_pulled as bigint),
+        milestoneIndex: Number(topics[2]),
+        amount: BigInt(data as bigint),
       };
     case 'verifier_bond_posted':
       return {

@@ -11,6 +11,43 @@ describe('decodeEvent', () => {
     expect(ev).toMatchObject({ type: 'donated', campaignId: 7n, donor, amount: 2500n });
   });
 
+  it('decodes pledge contract events using their published topics and data layouts', () => {
+    const donor = account();
+    expect(decodeEvent(events.pledgeCreated(7n, donor, 11n, 2500n))).toMatchObject({
+      type: 'pledge_created',
+      campaignId: 7n,
+      donor,
+      pledgeId: 11n,
+      amount: 2500n,
+    });
+    expect(decodeEvent(events.pledgeCancelled(7n, donor, 11n))).toMatchObject({
+      type: 'pledge_cancelled',
+      campaignId: 7n,
+      donor,
+      pledgeId: 11n,
+    });
+    expect(decodeEvent(events.pledgePulled(7n, donor, 11n, 500n))).toMatchObject({
+      type: 'pledge_pulled',
+      campaignId: 7n,
+      donor,
+      pledgeId: 11n,
+      amount: 500n,
+    });
+    expect(decodeEvent(events.pledgeSkipped(7n, donor, 11n, 3))).toMatchObject({
+      type: 'pledge_skipped',
+      campaignId: 7n,
+      donor,
+      pledgeId: 11n,
+      reason: 3,
+    });
+    expect(decodeEvent(events.pledgeSettlement(7n, 2, 500n))).toMatchObject({
+      type: 'pledge_settlement',
+      campaignId: 7n,
+      milestoneIndex: 2,
+      amount: 500n,
+    });
+  });
+
   it('decodes the minimum donation from the campaign-created event', () => {
     const creator = account();
     expect(decodeEvent(events.created(7n, creator, 2500n))).toMatchObject({

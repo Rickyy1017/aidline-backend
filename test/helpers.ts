@@ -162,6 +162,28 @@ export const events = {
     ),
   donated: (id: bigint, donor: string, amount: bigint) =>
     rawEvent([sym('donated'), u64(id), addr(donor)], nativeToScVal(amount, { type: 'i128' })),
+  pledgeCreated: (campaignId: bigint, donor: string, pledgeId: bigint, amount: bigint) =>
+    rawEvent(
+      [sym('pl_creat'), u64(campaignId), addr(donor)],
+      xdr.ScVal.scvVec([u64(pledgeId), nativeToScVal(amount, { type: 'i128' })]),
+    ),
+  pledgeCancelled: (campaignId: bigint, donor: string, pledgeId: bigint) =>
+    rawEvent([sym('pl_canc'), u64(campaignId), addr(donor)], u64(pledgeId)),
+  pledgePulled: (campaignId: bigint, donor: string, pledgeId: bigint, amount: bigint) =>
+    rawEvent(
+      [sym('pl_pull'), u64(campaignId), addr(donor)],
+      xdr.ScVal.scvVec([u64(pledgeId), nativeToScVal(amount, { type: 'i128' })]),
+    ),
+  pledgeSkipped: (campaignId: bigint, donor: string, pledgeId: bigint, reason: number) =>
+    rawEvent(
+      [sym('pl_skip'), u64(campaignId), addr(donor)],
+      xdr.ScVal.scvVec([u64(pledgeId), nativeToScVal(reason, { type: 'u32' })]),
+    ),
+  pledgeSettlement: (campaignId: bigint, milestoneIndex: number, amount: bigint) =>
+    rawEvent(
+      [sym('pl_settl'), u64(campaignId), nativeToScVal(milestoneIndex, { type: 'u32' })],
+      nativeToScVal(amount, { type: 'i128' }),
+    ),
   released: (id: bigint, index: number, amount: bigint, proofUri: string, fee = 0n) =>
     rawEvent(
       [sym('released'), u64(id), nativeToScVal(index, { type: 'u32' })],
