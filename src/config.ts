@@ -47,6 +47,9 @@ export const configSchema = z.object({
   GDACS_FEED_URL: z.url().default('https://www.gdacs.org/xml/rss.xml'),
   GDACS_POLL_MS: z.coerce.number().int().min(60_000).default(300_000),
 
+  // Most responses the in-memory cache holds. The oldest entry is evicted past this (#238).
+  CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).default(500),
+
   // Live event stream (GET /events). Heartbeats keep idle connections open through proxies.
   STREAM_MAX_CLIENTS: z.coerce.number().int().min(1).default(100),
   STREAM_HEARTBEAT_MS: z.coerce.number().int().min(1000).default(15_000),

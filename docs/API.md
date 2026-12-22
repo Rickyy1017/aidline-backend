@@ -106,7 +106,7 @@ Returns `{ items }`, containing the currently allowed token contract addresses f
 
 `totalPledged` is the sum of all pledge amounts indexed from the contract. `totalMatched` is the sum of sponsor pool matches. Money held in escrow is `totalDonated - totalReleased - totalRefunded`.
 
-Responses are cached in memory for 10 seconds and carry `Cache-Control: public, max-age=10`. The `X-Cache` header is `MISS` on a fresh response and `HIT` when served from the cache. Indexer writes invalidate the cache immediately.
+Responses are cached in memory for 10 seconds and carry `Cache-Control: public, max-age=10`. The `X-Cache` header is `MISS` on a fresh response and `HIT` when served from the cache. Indexer writes invalidate the cache immediately. The cache holds at most `CACHE_MAX_ENTRIES` responses (default 500) and evicts the oldest first.
 
 ### `GET /stats/history`
 

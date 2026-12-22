@@ -12,7 +12,7 @@ import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 
-import { ResponseCache } from './lib/cache.js';
+import { CACHE_TTL_MS, ResponseCache, startCachePruner } from './lib/cache.js';
 import { EventStreamHub } from './lib/stream.js';
 import type { Config } from './config.js';
 import { isConnectionError, type Db } from './db/pool.js';
@@ -126,7 +126,9 @@ export async function buildApp(
   });
   app.decorate('db', db);
   app.decorate('config', config);
-  app.decorate('cache', new ResponseCache());
+  app.decorate('cache', new ResponseCache(CACHE_TTL_MS, config.CACHE_MAX_ENTRIES));
+  const cachePruner = startCachePruner(app.cache);
+  app.addHook('onClose', async () => clearInterval(cachePruner));
   app.decorate('storage', createStorage(config));
   app.decorate('verifierStats', services.verifierStats ?? null);
   app.decorate('streams', new EventStreamHub(config.STREAM_MAX_CLIENTS));

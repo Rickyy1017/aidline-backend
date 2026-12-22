@@ -9,8 +9,12 @@ import { cacheRequests } from '../metrics.js';
  * page load (`/stats` and `/releases`). The home page can be refreshed often,
  * so a short TTL keeps repeated visits cheap without making data stale for
  * long. Indexer writes clear it immediately.
+ *
+ * Keys contain query values chosen by clients, so the number of entries is
+ * capped (#238). Past the cap, the oldest entry makes room for the new one.
  */
 export const CACHE_TTL_MS = 10_000;
+export const CACHE_MAX_ENTRIES = 500;
 export const CACHE_MAX_AGE = Math.floor(CACHE_TTL_MS / 1000);
 
 interface Entry<T> {
@@ -21,7 +25,15 @@ interface Entry<T> {
 export class ResponseCache {
   private readonly entries = new Map<string, Entry<unknown>>();
 
-  constructor(private readonly ttlMs: number = CACHE_TTL_MS) {}
+  constructor(
+    private readonly ttlMs: number = CACHE_TTL_MS,
+    private readonly maxEntries: number = CACHE_MAX_ENTRIES,
+  ) {}
+
+  /** Entries held right now, including expired ones that have not been removed yet. */
+  get size(): number {
+    return this.entries.size;
+  }
 
   get<T>(key: string): T | undefined {
     const prefix = key.split(':')[0] ?? key;
@@ -36,13 +48,37 @@ export class ResponseCache {
   }
 
   set<T>(key: string, value: T): void {
+    // Maps iterate in insertion order and `set` keeps an existing key's place, so delete first:
+    // the first key is then always the oldest entry.
+    this.entries.delete(key);
+    while (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
     this.entries.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+  }
+
+  /** Removes expired entries that nobody has asked for again. */
+  prune(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.entries) {
+      if (now >= entry.expiresAt) this.entries.delete(key);
+    }
   }
 
   /** Called after every indexer write so reads never serve stale aggregates. */
   clear(): void {
     this.entries.clear();
   }
+}
+
+/** Prunes the cache every `intervalMs`. The timer never keeps the process alive on its own. */
+export function startCachePruner(
+  cache: ResponseCache,
+  intervalMs: number = CACHE_TTL_MS,
+): NodeJS.Timeout {
+  return setInterval(() => cache.prune(), intervalMs).unref();
 }
 
 /** Cache headers for both a hit and a miss, so clients can avoid revalidating. */

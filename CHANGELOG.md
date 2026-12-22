@@ -39,6 +39,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- The response cache holds at most `CACHE_MAX_ENTRIES` entries (default 500), evicts the oldest first and removes expired entries every 10 seconds, so distinct queries can no longer grow memory without bound (#238)
 - The indexer module and the proof upload route load again after a bad merge, and the test database reset truncates tables that reference each other
 - Proof files are stored with an extension taken from their validated type instead of the uploaded filename. Before, a file named `x.html` sent as `image/png` was served as HTML from the API's origin
 - Two parallel implementations of indexer recovery, stats history and search were merged into one each; a migration renumbered and duplicate tables dropped

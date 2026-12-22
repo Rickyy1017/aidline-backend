@@ -90,6 +90,12 @@ Either driver serves files from `${PUBLIC_BASE_URL}/uploads/<key>`, so proof URI
 | `WEBHOOK_ALLOW_PRIVATE_URLS`      | `false` | Allow local/private receiver URLs. Only for development and tests                 |
 | `WEBHOOK_MAX_PER_CAMPAIGN`        | `20`    | Maximum webhook subscriptions one campaign may hold. Extra subscribes get 422     |
 
+## Response cache
+
+| Variable            | Default | Notes                                                                                                          |
+| ------------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `CACHE_MAX_ENTRIES` | `500`   | Most responses kept in memory for `GET /stats` and `GET /releases`. The oldest entry is evicted past the limit |
+
 ## Event stream
 
 | Variable              | Default | Notes                                                              |
