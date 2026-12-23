@@ -111,6 +111,10 @@ Network details and indexed contract status: `network`, `networkPassphrase`, `rp
 
 Returns `{ items }`, containing the currently allowed token contract addresses for the configured Aidline contract. Allow and remove events update this list; event history is retained by the indexer.
 
+### `GET /rates`
+
+Returns server-cached XLM fiat rates for supported currencies (`usd`, `eur` and `gbp`). The upstream feed is fetched at most once per minute. `fetchedAt` and `ageSeconds` describe the last good response; after an upstream failure the last good response is returned with `stale: true`, or `503` is returned if no successful response exists. Configure the upstream with `RATES_UPSTREAM_URL`.
+
 ### `GET /stats`
 
 ```json
@@ -519,9 +523,13 @@ When the API has a contract configured (`AIDLINE_CONTRACT_ID`), the response als
 
 These are the chain's own counts, so they stay right when the indexed history has had to recover from a gap. `totalSlashed` is an amount in stroops, as a string. Each address's statistics are cached for 30 seconds. If the contract read fails or takes longer than 3 seconds, `contractStats` is left out and the rest of the profile is returned as usual. An address with no history on chain has all zeros.
 
+The profile also includes `approvalTimes`, calculated from the indexed milestone fundable (`ready_at`) timestamp to release time for that verifier's releases. It contains `medianSeconds` and `slowestSeconds`, or `null` when there are no qualifying releases.
+
 ### `GET /verifiers/:address/campaigns`
 
 Campaigns where this address is the verifier, newest first. Each item has `id`, `kind`, `status`, `creator`, `goal`, `raised`, `released`, `deadline`, `createdAt`, `milestoneCount`, `milestonesReleased`, `title`, `location` and `organizer`. `milestoneCount` is the total number of milestones and `milestonesReleased` is how many have been paid out, so a verifier's track record is visible without fetching each campaign detail. Amounts are strings. An unknown address returns an empty `items` array.
+
+Campaign detail responses include `token` (falling back to the configured token for older rows), `challengeWindow` and `approvalCooldown`; the latter two are `null` when unset.
 
 ### `POST /verifiers/applications`
 

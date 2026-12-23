@@ -24,12 +24,13 @@ export async function upsertCampaign(
   const metadataId = await resolveMetadataId(client, c.metadataUri);
 
   await client.query(
-    `INSERT INTO campaigns (id, creator, beneficiary, verifier, kind, metadata_uri, metadata_id,
+    `INSERT INTO campaigns (id, creator, beneficiary, verifier, token, kind, metadata_uri, metadata_id,
        goal, min_donation, deadline, milestones, milestones_released, raised, released, status,
-       created_ledger, created_at, beneficiaries, milestone_due_dates)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10), $11, $12, $13, $14, $15, $16, $17, $18, $19)
+       created_ledger, created_at, beneficiaries, milestone_due_dates, challenge_window, approval_cooldown)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, to_timestamp($11), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
       ON CONFLICT (id) DO UPDATE SET
         verifier = EXCLUDED.verifier,
+        token = COALESCE(EXCLUDED.token, campaigns.token),
         metadata_uri = EXCLUDED.metadata_uri,
         metadata_id = CASE
           WHEN EXCLUDED.metadata_uri IS DISTINCT FROM campaigns.metadata_uri THEN EXCLUDED.metadata_id
@@ -43,12 +44,15 @@ export async function upsertCampaign(
         status = EXCLUDED.status,
         beneficiaries = EXCLUDED.beneficiaries,
         milestone_due_dates = EXCLUDED.milestone_due_dates,
+        challenge_window = COALESCE(EXCLUDED.challenge_window, campaigns.challenge_window),
+        approval_cooldown = COALESCE(EXCLUDED.approval_cooldown, campaigns.approval_cooldown),
         updated_at = now()`,
     [
       c.id.toString(),
       c.creator,
       c.beneficiary,
       c.verifier,
+      c.token,
       c.kind,
       c.metadataUri,
       metadataId,
@@ -66,6 +70,8 @@ export async function upsertCampaign(
         beneficiaries.map((b) => ({ beneficiary: b.beneficiary, share: b.share.toString() })),
       ),
       JSON.stringify(dueDates.map((d) => (d === null ? null : d.toString()))),
+      c.challengeWindow?.toString() ?? null,
+      c.approvalCooldown?.toString() ?? null,
     ],
   );
 }

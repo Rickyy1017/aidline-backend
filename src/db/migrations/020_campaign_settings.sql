@@ -1,0 +1,3 @@
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS token TEXT;
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS challenge_window NUMERIC(39, 0);
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS approval_cooldown NUMERIC(39, 0);

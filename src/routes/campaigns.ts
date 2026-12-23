@@ -104,11 +104,12 @@ const ACTIVE_POOL_SQL = `EXISTS (
 const STATUS_SQL = `CASE WHEN c.status = 'active' AND c.deadline < now() THEN 'expired' ELSE c.status END`;
 
 const CAMPAIGN_COLUMNS = `
-  c.id, c.kind, ${STATUS_SQL} AS status, c.creator, c.beneficiary, c.verifier,
+  c.id, c.kind, ${STATUS_SQL} AS status, c.creator, c.beneficiary, c.verifier, c.token,
   v.org_name AS "verifierName",
   c.goal, c.raised, c.released, COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
   c.milestones, c.milestones_released AS "milestonesReleased",
-  c.min_donation AS "minDonation", c.deadline, c.metadata_uri AS "metadataUri",
+  c.min_donation AS "minDonation", c.challenge_window AS "challengeWindow",
+  c.approval_cooldown AS "approvalCooldown", c.deadline, c.metadata_uri AS "metadataUri",
   c.metadata_updated_at AS "metadataUpdatedAt",
   c.created_at AS "createdAt", c.beneficiaries, c.milestone_due_dates AS "milestoneDueDates",
   COALESCE(dc.donor_count, 0) AS "donorCount",
@@ -194,12 +195,15 @@ const campaignSchema = {
     },
     verifier: { type: 'string' },
     verifierName: nullableString,
+    token: { type: 'string' },
     goal: amount,
     raised: amount,
     released: amount,
     claimedTotal: amount,
     milestones: { type: 'array', items: amount, description: 'Amount of each milestone' },
     milestonesReleased: { type: 'integer' },
+    challengeWindow: nullableString,
+    approvalCooldown: nullableString,
     deadline: dateTime,
     metadataUri: { type: 'string' },
     metadataUpdatedAt: nullableDateTime,
@@ -546,7 +550,13 @@ export async function campaignRoutes(app: FastifyInstance) {
         params,
       );
       const total = rows[0]?.total ?? 0;
-      return { items: rows.map(({ total: _t, ...r }) => r), total };
+      return {
+        items: rows.map(({ total: _t, token, ...r }) => ({
+          ...r,
+          token: token ?? app.config.AIDLINE_TOKEN_ID,
+        })),
+        total,
+      };
     },
   );
 
@@ -709,6 +719,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (campaign.metadata) campaign.metadata.description = metadataDescription;
       return {
         ...campaign,
+        token: campaign.token ?? app.config.AIDLINE_TOKEN_ID,
         milestones,
         emergencyAdvances: advancesRes.rows,
         metadataHistory: metadataHistoryRes.rows,
