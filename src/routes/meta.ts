@@ -47,6 +47,85 @@ async function getContractState(app: FastifyInstance) {
 }
 
 export async function metaRoutes(app: FastifyInstance) {
+  const ratesCurrencies = ['usd', 'eur', 'gbp'] as const;
+  const ratesTtlMs = 60_000;
+  let ratesNextFetchAt = 0;
+  let ratesRefreshing: Promise<void> | null = null;
+  let lastGoodRates: { rates: Record<string, number>; fetchedAt: number } | null = null;
+
+  app.get(
+    '/rates',
+    {
+      schema: {
+        tags: ['platform'],
+        summary: 'Server-cached fiat exchange rates',
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              rates: { type: 'object', additionalProperties: { type: 'number' } },
+              fetchedAt: { type: 'string', format: 'date-time' },
+              ageSeconds: { type: 'integer', minimum: 0 },
+              stale: { type: 'boolean' },
+            },
+          },
+          503: {
+            type: 'object',
+            properties: { error: { type: 'string' } },
+          },
+        },
+      },
+    },
+    async (_req, reply) => {
+      const refresh = async () => {
+        const response = await fetch(app.config.RATES_UPSTREAM_URL);
+        if (!response.ok) throw new Error(`rates upstream returned ${response.status}`);
+        const body = (await response.json()) as { stellar?: Record<string, unknown> };
+        const source = body.stellar;
+        if (!source) throw new Error('rates upstream returned no stellar rates');
+        const rates: Record<string, number> = {};
+        for (const currency of ratesCurrencies) {
+          const value = source[currency];
+          if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new Error(`rates upstream returned no ${currency} rate`);
+          }
+          rates[currency] = value;
+        }
+        lastGoodRates = { rates, fetchedAt: Date.now() };
+      };
+
+      const now = Date.now();
+      if (now >= ratesNextFetchAt) {
+        if (!ratesRefreshing) {
+          ratesRefreshing = (async () => {
+            try {
+              await refresh();
+            } catch (err) {
+              app.log.warn({ err }, 'fiat rates upstream fetch failed');
+            } finally {
+              ratesNextFetchAt = Date.now() + ratesTtlMs;
+              ratesRefreshing = null;
+            }
+          })();
+        }
+        await ratesRefreshing;
+      }
+
+      if (lastGoodRates) {
+        const ageSeconds = Math.max(0, Math.floor((Date.now() - lastGoodRates.fetchedAt) / 1000));
+        return {
+          rates: lastGoodRates.rates,
+          fetchedAt: new Date(lastGoodRates.fetchedAt).toISOString(),
+          ageSeconds,
+          stale: ageSeconds >= ratesTtlMs / 1000,
+        };
+      }
+
+      reply.code(503);
+      return { error: 'Fiat exchange rates are temporarily unavailable' };
+    },
+  );
+
   app.get(
     '/admin',
     {

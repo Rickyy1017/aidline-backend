@@ -266,6 +266,13 @@ export async function verifierRoutes(app: FastifyInstance) {
               totalSlashed: amount,
             },
           },
+          approvalTimes: {
+            type: ['object', 'null'],
+            properties: {
+              medianSeconds: { type: ['number', 'null'] },
+              slowestSeconds: { type: ['number', 'null'] },
+            },
+          },
         },
       },
       400: errorResponse('The address is not a Stellar account'),
@@ -274,7 +281,7 @@ export async function verifierRoutes(app: FastifyInstance) {
 
   app.get('/verifiers/:address', profileDocs, async (req) => {
     const { address } = z.object({ address: stellarAddress }).parse(req.params);
-    const [{ rows }, stats] = await Promise.all([
+    const [{ rows }, stats, approvalTimesRes] = await Promise.all([
       app.db.query(
         `SELECT address, active, org_name AS "orgName", website, country, description,
                 profile_uri AS "profileUri", applied_at AS "appliedAt",
@@ -284,11 +291,32 @@ export async function verifierRoutes(app: FastifyInstance) {
         [address],
       ),
       contractStats ? contractStats(address) : null,
+      app.db.query(
+        `SELECT percentile_cont(0.5) WITHIN GROUP (
+                  ORDER BY EXTRACT(EPOCH FROM (r.created_at - s.ready_at))
+                ) AS "medianSeconds",
+                max(EXTRACT(EPOCH FROM (r.created_at - s.ready_at))) AS "slowestSeconds"
+         FROM milestone_releases r
+         JOIN campaigns c ON c.id = r.campaign_id
+         JOIN milestone_challenge_state s
+           ON s.campaign_id = r.campaign_id AND s.milestone_index = r.index
+         WHERE c.verifier = $1 AND s.ready_at IS NOT NULL`,
+        [address],
+      ),
     ]);
     const profile = rows[0] ?? { address, active: false, orgName: null };
+    const approvalRow = approvalTimesRes.rows[0];
+    const approvalTimes =
+      approvalRow?.medianSeconds === null || approvalRow?.medianSeconds === undefined
+        ? null
+        : {
+            medianSeconds: Number(approvalRow.medianSeconds),
+            slowestSeconds: Number(approvalRow.slowestSeconds),
+          };
     // #289: the contract's own counts, which do not drift after gap recovery. Left out
     // when no contract is configured or the read failed, so the profile still loads.
-    return stats ? { ...profile, contractStats: stats } : profile;
+    const result = { ...profile, approvalTimes };
+    return stats ? { ...result, contractStats: stats } : result;
   });
 
   app.post(

@@ -50,6 +50,13 @@ export const configSchema = z.object({
   GDACS_FEED_URL: z.url().default('https://www.gdacs.org/xml/rss.xml'),
   GDACS_POLL_MS: z.coerce.number().int().min(60_000).default(300_000),
 
+  // Server-side fiat rates feed used by GET /rates.
+  RATES_UPSTREAM_URL: z
+    .url()
+    .default(
+      'https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd,eur,gbp',
+    ),
+
   // Most responses the in-memory cache holds. The oldest entry is evicted past this (#238).
   CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).default(500),
 

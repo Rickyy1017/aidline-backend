@@ -20,11 +20,14 @@ export interface ChainCampaign {
   creator: string;
   beneficiary: string;
   verifier: string;
+  token: string | null;
   kind: 'emergency' | 'climate';
   metadataUri: string;
   goal: bigint;
   minDonation: bigint | null;
   deadline: bigint;
+  challengeWindow: bigint | null;
+  approvalCooldown: bigint | null;
   milestones: bigint[];
   milestonesReleased: number;
   raised: bigint;
@@ -168,11 +171,14 @@ function variant(value: unknown): string {
 
 export function parseCampaign(raw: unknown): ChainCampaign {
   const c = raw as Record<string, unknown>;
+  const optionalBigInt = (name: string): bigint | null =>
+    c[name] === undefined || c[name] === null ? null : BigInt(c[name] as bigint);
   return {
     id: BigInt(c.id as bigint),
     creator: String(c.creator),
     beneficiary: String(c.beneficiary),
     verifier: String(c.verifier),
+    token: c.token === undefined || c.token === null ? null : String(c.token),
     kind: variant(c.kind) as ChainCampaign['kind'],
     metadataUri: String(c.metadata_uri),
     goal: BigInt(c.goal as bigint),
@@ -181,6 +187,8 @@ export function parseCampaign(raw: unknown): ChainCampaign {
         ? null
         : BigInt(c.min_donation as bigint),
     deadline: BigInt(c.deadline as bigint),
+    challengeWindow: optionalBigInt('challenge_window'),
+    approvalCooldown: optionalBigInt('approval_cooldown'),
     milestones: (c.milestones as bigint[]).map((m) => BigInt(m)),
     milestonesReleased: Number(c.milestones_released),
     raised: BigInt(c.raised as bigint),
